@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from unittest.mock import MagicMock, patch
 
 from scripts import preflight_arm
@@ -11,6 +12,7 @@ from scripts.run_autonomous import (
     _interval_sharpe,
     _maybe_execute,
     _trial_sharpes,
+    build_parser,
 )
 from treasuryforge import policy_state
 from treasuryforge.exchanges.bitso.executor import OrderHandle
@@ -249,3 +251,32 @@ def test_a_breaker_tripped_live_survives_a_restart_and_blocks_arming(tmp_path):
     assert revived.tripped
     assert policy_state.latest(Journal(str(tmp_path / policy_state.LIVE_DIR)))["starting_equity"] == 100.0
     assert preflight_arm._check_latch(str(tmp_path)) is False
+
+
+def test_a_stale_bar_is_refused_by_rule_3_in_the_armed_loop(tmp_path):
+    # defect 2026-11-24: the live unit's comment said staleness "stays live", but the loop never
+    # set max_staleness_ns nor passed a data age, so rule 3 was inert. Now the bar's age counts.
+    info = MagicMock()
+    info.available_collateral.return_value = 20.0
+    args = build_parser().parse_args(["--arm", "--allow-high-limits", "--tier", "0.55"])
+    policy, _ = _build_policy(info, "0xm", ["BTC"], args, state_dir=str(tmp_path))
+    assert policy.config.max_staleness_ns == 120 * 1_000_000_000
+    live = _live(tmp_path, policy, collateral=20.0)
+    with patch("scripts.run_autonomous._gate_open", return_value=True), patch("builtins.print") as out:
+        _maybe_execute(live, "BTC", "ENTER", MagicMock(spec=Journal), tier=0.55, price=100.0,
+                       data_age_ns=121 * 1_000_000_000)
+    assert "DENY:stale_data" in "".join(c.args[0] for c in out.call_args_list)
+    assert policy._recent_ts == deque()                        # nothing reached the book
+
+
+def test_the_armed_allowlist_is_the_reviewed_markets_unless_opted_in(tmp_path):
+    info = MagicMock()
+    info.available_collateral.return_value = 1000.0
+    scanned = ["BTC", "FRESHPUMP", "ETH"]
+    reviewed, _ = _build_policy(info, "0xm", scanned, build_parser().parse_args(["--arm"]),
+                                state_dir=str(tmp_path / "a"))
+    opted, _ = _build_policy(info, "0xm", scanned,
+                             build_parser().parse_args(["--arm", "--allow-new-markets"]),
+                             state_dir=str(tmp_path / "b"))
+    assert reviewed.config.allowed_symbols == {"BTC", "ETH"}
+    assert opted.config.allowed_symbols == set(scanned)
