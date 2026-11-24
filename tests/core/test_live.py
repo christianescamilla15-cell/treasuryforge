@@ -13,6 +13,7 @@ import dataclasses
 
 import pytest
 
+from treasuryforge.exchanges.bitso.errors import NON_RETRYABLE, BitsoError
 from treasuryforge.exchanges.bitso.executor import OrderHandle, Unfilled
 from treasuryforge.journal import Journal
 from treasuryforge.live import LiveSupervisor, StepKind, StepResult
@@ -60,10 +61,11 @@ def _cfg(**over):
     return PolicyConfig(**base)
 
 
-def _sup(tmp_path, *, intent=None, land=True, wall=W, mono=M, timeout=30.0, max_age=5 * NS_PER_S):
+def _sup(tmp_path, *, intent=None, land=True, wall=W, mono=M, timeout=30.0, max_age=5 * NS_PER_S,
+         cfg=None):
     ex = FakeExec(land=land)
     sup = LiveSupervisor(
-        policy=PolicyEngine(_cfg()),
+        policy=PolicyEngine(cfg or _cfg()),
         agent=FakeAgent(intent),
         orders=IdempotentOrderManager(ex, Journal(str(tmp_path / "orders"))),
         watchdog=DeadMansSwitch(str(tmp_path / "hb.json"), timeout_s=timeout),
@@ -298,3 +300,60 @@ def test_unmapped_order_state_reports_submitted_with_its_outcome(tmp_path):
     r = sup.step(_tick(), SimWallet(10_000))
     assert r.kind is StepKind.SUBMITTED and r.traded
     assert r.reason == "POST timed out" and r.outcome is outcome
+
+
+# -- rules 6 and 7 see what the live loop executed (defect 2026-11-24) ---------
+# step() never called policy.register_fill, so the rate limit and the spend budget never
+# counted a live order: both rules were inert on the live path.
+def test_a_live_fill_counts_against_the_rate_limit(tmp_path):
+    sup, ex = _sup(tmp_path, intent=_buy(), cfg=_cfg(max_tx_per_window=1))
+    sup.observe_data(W)
+    assert sup.step(_tick(), SimWallet(10_000)).kind is StepKind.FILLED
+    second = sup.step(MarketTick("BTC", 1_000_000.0, ts=2), SimWallet(10_000))
+    assert second.kind is StepKind.DENIED and second.reason.startswith("DENY:rate_limit")
+    assert ex.placed == ["live:BTC:1"]
+
+
+def test_a_live_fill_spends_its_filled_notional_from_the_budget(tmp_path):
+    # the fill is 0.001 BTC @ 1e6 = 1000 of quote; a 1500 budget allows one, not two
+    sup, _ = _sup(tmp_path, intent=_buy(), cfg=_cfg(max_notional_per_window=1500.0))
+    sup.observe_data(W)
+    sup.step(_tick(), SimWallet(10_000))
+    assert sup.policy.snapshot()["spend"] == [[1, 1000.0]]
+    second = sup.step(MarketTick("BTC", 1_000_000.0, ts=2), SimWallet(10_000))
+    assert second.reason.startswith("DENY:spend_budget")
+
+
+def test_a_resting_order_is_charged_at_its_intent_notional(tmp_path):
+    sup, _ = _sup(tmp_path, intent=Intent("BTC", Side.BUY, 0.002), land=False)
+    sup.observe_data(W)
+    assert sup.step(_tick(), SimWallet(10_000)).kind is StepKind.OPEN
+    assert sup.policy.snapshot()["spend"] == [[1, 2000.0]]
+
+
+def test_a_replayed_tick_is_charged_once(tmp_path):
+    # after a restart the feed may replay the last tick: same origin_id -> the manager replays
+    # the fill, and the windows must not count it twice
+    sup, ex = _sup(tmp_path, intent=_buy(), cfg=_cfg(max_tx_per_window=2))
+    sup.observe_data(W)
+    sup.step(_tick(), SimWallet(10_000))
+    again = sup.step(_tick(), SimWallet(10_000))
+    assert again.kind is StepKind.FILLED and ex.placed == ["live:BTC:1"]
+    assert sup.policy.snapshot()["recent_ts"] == [1]
+
+
+def test_a_denied_or_rejected_step_charges_nothing(tmp_path):
+    sup, _ = _sup(tmp_path, intent=Intent("ETH", Side.BUY, 0.001))     # not in the allowlist
+    sup.observe_data(W)
+    assert sup.step(MarketTick("ETH", 1.0, ts=1), SimWallet(10_000)).kind is StepKind.DENIED
+    assert sup.policy.snapshot()["recent_ts"] == []
+
+    class Rejecting(FakeExec):
+        def place_order(self, intent, origin_id):
+            raise BitsoError(NON_RETRYABLE, "0379", "insufficient funds", 400)
+
+    sup2, _ = _sup(tmp_path / "r", intent=_buy())
+    sup2.orders = IdempotentOrderManager(Rejecting(), Journal(str(tmp_path / "r" / "orders")))
+    sup2.observe_data(W)
+    assert sup2.step(_tick(), SimWallet(10_000)).kind is StepKind.REJECTED
+    assert sup2.policy.snapshot()["recent_ts"] == []

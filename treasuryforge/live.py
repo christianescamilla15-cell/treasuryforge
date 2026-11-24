@@ -7,7 +7,8 @@ no-regret guards around real execution:
   start()  -> run preflight; the caller must refuse to operate unless .ready
   step()   -> beat the watchdog, REFUSE on a stale feed or insane clock, let the
               policy dispose, and route any approved order through the idempotent
-              manager (at-most-once + reconcile-before-retry)
+              manager (at-most-once + reconcile-before-retry); an order that reached
+              the book is charged to the policy's rate/spend windows, once per origin
   supervise() -> the dead-man's switch: if the loop stops beating, fire the
               fail-safe (cancel + kill) exactly once
 
@@ -18,7 +19,7 @@ is unit-tested with zero network, keys, or wall-clock.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 
 from .agent import Strategy
@@ -71,6 +72,8 @@ class LiveSupervisor:
     mono_ns: Callable[[], int]
     origin_for: Callable[[Intent, MarketTick], str] = (
         lambda intent, tick: make_origin_id("live", tick.ts, tick.symbol))
+    # origin ids already charged to the rate/spend windows (a replayed tick must not count twice)
+    _charged: set[str] = field(default_factory=set, init=False, repr=False)
 
     # -- startup ----------------------------------------------------------
     def start(self, inputs: PreflightInputs) -> PreflightReport:
@@ -103,6 +106,12 @@ class LiveSupervisor:
 
         origin_id = self.origin_for(intent, tick)
         outcome = self.orders.submit(intent, origin_id, tick.symbol)
+        if outcome.state in (OrderState.FILLED, OrderState.OPEN) and origin_id not in self._charged:
+            # an order that reached the book counts against rules 6 and 7 — once per origin_id
+            fill = outcome.fill
+            notional = fill.base_amount * fill.price if fill is not None else intent.notional(tick.price)
+            self.policy.register_fill(tick.ts, notional)
+            self._charged.add(origin_id)
         kind = _OUTCOME_KIND.get(outcome.state, StepKind.SUBMITTED)
         return StepResult(kind, outcome.reason, outcome)
 
