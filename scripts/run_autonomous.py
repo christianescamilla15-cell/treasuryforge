@@ -25,14 +25,17 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 import time
 import urllib.request
 
 sys.path.insert(0, ".")
 
+from treasuryforge import policy_state
 from treasuryforge.deployment_gate import DeploymentGate
 from treasuryforge.journal import Journal
+from treasuryforge.orders import OrderState
 from treasuryforge.policy import PolicyConfig, PolicyEngine
 from treasuryforge.scalp_shadow import ScalpBook
 from treasuryforge.types import Intent, MarketTick, Side
@@ -108,7 +111,8 @@ def _gate_open(journal: Journal, trial_sharpes: list[float] | None = None) -> bo
     return True
 
 
-def _build_policy(info, master: str, coins: list[str], args) -> tuple[PolicyEngine, Journal]:
+def _build_policy(info, master: str, coins: list[str], args,
+                  state_dir: str = "state") -> tuple[PolicyEngine, Journal]:
     """Construct the live policy engine (8 hard rules) and restore its latched state.
 
     Caps are anchored to the STARTING collateral so the agent can never widen its own limits;
@@ -127,10 +131,8 @@ def _build_policy(info, master: str, coins: list[str], args) -> tuple[PolicyEngi
         fee_rate=0.001,
     )
     policy = PolicyEngine(cfg)
-    pj = Journal("state/policy_live")
-    snaps = [e for e in pj.read_ledger() if e.get("kind") == "policy_state"]
-    if snaps:
-        policy.restore(snaps[-1]["state"])
+    pj = Journal(os.path.join(state_dir, policy_state.LIVE_DIR))
+    policy_state.restore_into(policy, pj)
     print(f"POLICY armed: per-tx cap ${cfg.max_notional_per_tx:.2f} "
           f"({args.max_notional_pct:.0%} of ${col0:.2f}), breaker {args.max_dd:.0%} DD, "
           f"{args.max_tx} tx / {args.policy_window}s, min ${_HL_MIN:.0f}.", flush=True)
@@ -253,7 +255,12 @@ def _maybe_execute(live: dict, coin: str, action: str, journal: Journal, tier: f
         if policy is not None:
             tick = MarketTick(coin, price, int(time.time()))
             wallet = SimWallet(quote=collateral)          # equity == collateral (perps PnL is in it)
+            latched_before = policy_state.latched(policy)
             verdict = policy.evaluate(intent, tick, wallet)
+            if policy_state.latched(policy) != latched_before:
+                # the drawdown anchor was fixed or the breaker latched: durable BEFORE anything else,
+                # or a restart (Restart=always) re-anchors the floor / un-trips the breaker
+                policy_state.persist(live["policy_journal"], policy, tick.ts)
             if not verdict.allowed:
                 print(f">> {coin} {verdict.reason} -> NOT trading (policy dispose).", flush=True)
                 _notify(f"{coin} gate OK pero POLICY bloqueo: {verdict.reason}")
@@ -263,10 +270,9 @@ def _maybe_execute(live: dict, coin: str, action: str, journal: Journal, tier: f
             intent, f"auto:{coin}:{int(time.time())}", coin)
         print(f">> LIVE ENTER {coin} ${notional:.2f}: {out.state.value} {out.reason}", flush=True)
         _notify(f"LIVE ENTER {coin} ${notional:.2f}: {out.state.value} {out.reason}")
-        if policy is not None and out.state.value in ("FILLED", "OPEN"):  # count only orders that hit the book
+        if policy is not None and out.state in (OrderState.FILLED, OrderState.OPEN):  # hit the book
             policy.register_fill(int(time.time()), notional)
-            live["policy_journal"].append_event(
-                {"kind": "policy_state", "ts": int(time.time()), "state": policy.snapshot()})
+            policy_state.persist(live["policy_journal"], policy, int(time.time()))
     else:  # close any open position
         pos = next((p for p in live["info"].open_positions(live["master"])
                     if p["coin"] == coin and abs(p["size"]) > 0), None)

@@ -21,6 +21,7 @@ from collections.abc import Callable
 
 # The eth/SDK deps are quarantined (VPS only): derive the address through the signer's
 # lazy import, so importing this module -- and the test suite -- needs only stdlib.
+from treasuryforge import policy_state
 from treasuryforge.exchanges.hyperliquid.info import HyperliquidInfo
 from treasuryforge.exchanges.hyperliquid.secrets import resolve_agent_credentials
 from treasuryforge.exchanges.hyperliquid.signer import agent_address_from_key
@@ -105,9 +106,8 @@ def _check_relay(relay_path: str, now: int) -> bool:
 
 def _check_latch(state_dir: str) -> bool:
     print("[..] Checking Policy Engine latch state...", end="", flush=True)
-    policy_dir = os.path.join(state_dir, "policy")
-    policy_state = Journal(policy_dir).load_state()
-    if policy_state and policy_state.get("_tripped", False):
+    # the SAME place and format run_autonomous.py persists to (treasuryforge.policy_state)
+    if policy_state.is_tripped(Journal(os.path.join(state_dir, policy_state.LIVE_DIR))):
         print(" [FAIL] Policy Engine circuit breaker is TRIPPED!")
         return False
     print(" [PASS] Latch is clear")
