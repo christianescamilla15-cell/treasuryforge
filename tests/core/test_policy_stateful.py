@@ -15,7 +15,7 @@ import json
 
 from hypothesis import settings
 from hypothesis import strategies as st
-from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
+from hypothesis.stateful import RuleBasedStateMachine, invariant, rule, run_state_machine_as_test
 
 from treasuryforge import PolicyConfig, PolicyEngine, SimExecutor, SimWallet
 from treasuryforge.types import Intent, MarketTick, Side
@@ -99,5 +99,8 @@ class PolicyMachine(RuleBasedStateMachine):
         assert all(v >= -1e-9 for v in self.wallet.positions.values())
 
 
-class TestPolicyMachine(PolicyMachine.TestCase):
-    settings = settings(max_examples=200, stateful_step_count=40, deadline=None)
+def test_policy_machine():
+    # a plain function (not `PolicyMachine.TestCase`) so docs/reglas.md can name it: the rule map
+    # points at `archivo::función`, and a TestCase's runTest is inherited, not declared
+    run_state_machine_as_test(PolicyMachine, settings=settings(max_examples=200, stateful_step_count=40,
+                                                               deadline=None))

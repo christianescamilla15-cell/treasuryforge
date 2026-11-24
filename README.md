@@ -117,6 +117,11 @@ troubleshooting: [`RUNBOOK.md`](RUNBOOK.md).
   transitions — to the tests that cover it. That map is the gate; coverage (≥ 90 %) is reported.
 - CI runs the suite on Python 3.11 and 3.12, the demo API contract tests plus a container boot test, and the
   mutation gate (≥ 85 % killed per component) split in 6 shards.
+- **Invariants across runs and crashes, control totals, a per-rule oracle and risk flags** (sections 9–13 of
+  `docs/reglas.md`): replaying the WAL rebuilds the checkpoint; a SIGKILL at any durable write neither loses
+  nor duplicates an approved order; every run reconciles its own books in Decimal; the 8 rules match a
+  hand-written oracle rule by rule (33 of 33); live trading, high limits and new markets are each behind a
+  flag that is off by default; and no test can reach the network.
 
 ## Security
 
@@ -157,6 +162,8 @@ Driven by a 164-agent deep-research pass (see [PHASE2_DISCOVERY.md](PHASE2_DISCO
 - **No negative balances** — ever, across full runs
 - **Every guardrail provably fires** — kill switch, allowlist, notional cap, rate limit, drawdown breaker (trips and stays tripped), solvency
 - **Audit chain integrity** — any reorder/insert/delete in the decision log is detected by walk-forward HMAC verification
+- **Crash recovery is exact** — the WAL alone rebuilds the durable state, and every run checks that it does
+- **Books reconcile** — each order (and each run) adds up in Decimal: notional + slippage + fee = what the wallet moved
 
 Note: the circuit breaker *stops further trading*; it does not reverse a loss on a position already held while the market falls. That's realistic — a breaker limits additional damage, it doesn't undo the market.
 
