@@ -2,20 +2,21 @@
 
 More curated and less survivorship-biased than Gate/MEXC (Coinbase delists slowly), so a
 cleaner honest test, though 100x moves are rarer on a curated venue. Candle field order
-(Coinbase): [time, low, high, open, close, volume]. Cached. Read-only research.
+(Coinbase): [time, low, high, open, close, volume]. Cached (key: _bar_cache.py). Read-only research.
 """
 
 from __future__ import annotations
 
-import csv
 import json
 import sys
 import time
 import urllib.request
 from pathlib import Path
 
+import _bar_cache
+from _bar_cache import Bar
+
 CACHE = Path("data/coinbase")
-Bar = tuple[float, float, float, float]   # open, high, low, close
 API = "https://api.exchange.coinbase.com"
 
 
@@ -75,20 +76,28 @@ def path_since(product: str, since_ts: int) -> list[Bar]:
     return out
 
 
-def klines_1h(product: str, days: int) -> list[Bar]:
-    """`days` of 1h candles (o,h,l,c), paged backward (max ~300/call) and cached."""
-    CACHE.mkdir(parents=True, exist_ok=True)
-    cache = CACHE / f"{product}-1h-{days}d.csv"
-    if cache.exists():
-        rows = []
-        for r in csv.reader(cache.open()):
-            if r:
-                rows.append((float(r[0]), float(r[1]), float(r[2]), float(r[3])))
-        return rows
-    now = int(time.time())
-    floor = now - days * 86400
+def bars_from_candles(raw: list) -> list[Bar]:
+    """Coinbase candles [time, low, high, open, close, volume] -> (o, h, l, c), by time, one per ts."""
+    bars: list[Bar] = []
+    seen = set()
+    for c in sorted(raw, key=lambda x: x[0]):
+        if c[0] in seen:
+            continue
+        seen.add(c[0])
+        bars.append((float(c[3]), float(c[2]), float(c[1]), float(c[4])))
+    return bars
+
+
+def klines_1h(product: str, days: int, now: float | None = None) -> list[Bar]:
+    """`days` of 1h candles (o,h,l,c) ending now, paged backward (max ~300/call) and cached."""
+    now = time.time() if now is None else now
+    path = _bar_cache.path_for(CACHE, product, days, bars_from_candles, now)
+    cached = _bar_cache.read(path)
+    if cached is not None:
+        return cached
+    floor = int(now) - days * 86400
     raw: list[list] = []
-    end = now
+    end = int(now)
     try:
         while end > floor:
             start = max(floor, end - 300 * 3600)
@@ -104,19 +113,8 @@ def klines_1h(product: str, days: int) -> list[Bar]:
             time.sleep(0.18)                             # polite to the public endpoint
     except Exception as e:
         print(f"  ! {product}: {type(e).__name__}", file=sys.stderr)
-        cache.write_text("")
-        return []
-    bars: list[Bar] = []
-    seen = set()
-    for c in sorted(raw, key=lambda x: x[0]):
-        ts = c[0]
-        if ts in seen:
-            continue
-        seen.add(ts)
-        # [time, low, high, open, close, volume]
-        bars.append((float(c[3]), float(c[2]), float(c[1]), float(c[4])))
-    with cache.open("w", newline="") as f:
-        w = csv.writer(f)
-        for o, h, low, cl in bars:
-            w.writerow([o, h, low, cl])
+        return []                                        # never cached: a blip is not "no data"
+    bars = bars_from_candles(raw)
+    _bar_cache.write(path, bars)
     return bars
+

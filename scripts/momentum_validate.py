@@ -16,47 +16,18 @@ Read-only research. No keys, no orders, no capital.
 from __future__ import annotations
 
 import argparse
-import csv
-import io
 import sys
-import urllib.request
-import zipfile
-from pathlib import Path
 
 sys.path.insert(0, ".")
+
+from _klines import download as _download  # the shared cached loader (it was a verbatim copy)
 
 from treasuryforge.backtest.metrics import deflated_sharpe_ratio, sharpe_ratio
 from treasuryforge.momentum_backtest import backtest_many, backtest_momentum
 from treasuryforge.signals.momentum import MomentumParams
 
-CACHE = Path("data/klines")
 LIQUID = ("BTC ETH SOL XRP DOGE ADA AVAX LINK SUI WLD PEPE WIF NEAR APT ARB INJ TIA SEI "
           "ORDI ENA BNB LTC BCH FIL ATOM OP RUNE AAVE UNI FARTCOIN POPCAT ONDO JTO TRUMP").split()
-
-
-def _download(coin: str, month: str) -> list[tuple]:
-    """Monthly 1m UM-futures klines (o,h,l,c), cached. Empty list if the dump 404s."""
-    CACHE.mkdir(parents=True, exist_ok=True)
-    cache = CACHE / f"{coin}USDT-1m-{month}.csv"
-    if not cache.exists():
-        url = (f"https://data.binance.vision/data/futures/um/monthly/klines/"
-               f"{coin}USDT/1m/{coin}USDT-1m-{month}.zip")
-        try:
-            with urllib.request.urlopen(  # nosec B310  # nosemgrep: dynamic-urllib-use-detected
-                    urllib.request.Request(url, headers={"User-Agent": "tf/0.1"}), timeout=60) as r:
-                z = zipfile.ZipFile(io.BytesIO(r.read()))
-            csv_bytes = z.read(z.namelist()[0]).decode()
-            cache.write_text(csv_bytes)
-        except Exception as e:                               # missing month / new listing
-            print(f"  ! {coin} {month}: {type(e).__name__}", file=sys.stderr)
-            cache.write_text("")
-            return []
-    rows = []
-    for row in csv.reader(io.StringIO(cache.read_text())):
-        if not row or not row[1].replace(".", "").replace("-", "").isdigit():
-            continue                                         # skip a stray header line
-        rows.append((float(row[1]), float(row[2]), float(row[3]), float(row[4])))
-    return rows
 
 
 def load(coins: list[str], months: list[str]) -> dict[str, dict[str, list[tuple]]]:
