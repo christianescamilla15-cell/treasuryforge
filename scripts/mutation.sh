@@ -60,6 +60,8 @@ COMPONENTS=(
   "momentum_bt | treasuryforge/momentum_backtest.py | tests/core/test_momentum_backtest.py"
   "tsmom     | treasuryforge/signals/tsmom.py   | tests/core/test_tsmom_backtest.py"
   "tsmom_bt  | treasuryforge/tsmom_backtest.py  | tests/core/test_tsmom_backtest.py"
+  "control_totals | treasuryforge/control_totals.py | tests/core/test_cuadres.py"
+  "ledger_replay | treasuryforge/ledger_replay.py | tests/core/test_wal_replay.py"
 )
 
 # mutate <src> <tests...>: prints "killed not_killed mutants score" (score -1 = did not run).

@@ -26,6 +26,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from treasuryforge.control_totals import reconcile_balances
 from treasuryforge.exchanges.bitso.executor import BitsoExecutor
 from treasuryforge.exchanges.bitso.mock import MockBitsoAPI
 from treasuryforge.exchanges.bitso.signer import BitsoSigner, NonceV2
@@ -205,6 +206,17 @@ def test_reprocessing_the_same_batch_is_idempotent(tmp_path):
     again = _incarnation(_executor_for(api), str(tmp_path), BATCH, _Crash(), recover=True)
     assert api.calls.count(POST) == posts_before                 # no new order reached the exchange
     assert [(o.state, o.fill) for o in again] == [(o.state, o.fill) for o in first]
+
+
+def test_fills_of_a_crashed_batch_reconcile_with_the_exchange_balances(tmp_path):
+    # cuadre: what the journal says was filled == what moved at the exchange (fee in BASE on a
+    # BUY, in QUOTE on a SELL), even when the batch was interrupted at the 2nd order's POST.
+    api, final = _run_until_done(str(tmp_path), BATCH, [_Crash(kill_at=10, halfway=True)])
+    before = {"quote": 100_000.0, "BTC": 1.0}
+    after = {"quote": api.balances["mxn"], "BTC": api.balances["btc"]}
+    assert reconcile_balances(before, [o.fill for o in final if o.fill], after) == []
+    lost = [o.fill for o in final if o.fill][1:]                  # control negativo: drop one fill
+    assert reconcile_balances(before, lost, after) != []
 
 
 # -- property: arbitrary batches, crash points, and a crash during recovery ----

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from . import ledger_replay
+from . import control_totals, ledger_replay
 from .agent import Strategy
 from .audit import AuditLog
 from .executor import Executor
@@ -46,6 +46,8 @@ class RunReport:
     ledger: list[LedgerEvent] = field(default_factory=list)
     denials: dict[str, int] = field(default_factory=dict)
     breaker_tripped: bool = False
+    ref_prices: list[float] = field(default_factory=list)    # reference price of each fill
+    controls: control_totals.ControlTotals = field(default_factory=control_totals.ControlTotals)
     discrepancies: list[str] = field(default_factory=list)   # failed cuadres (empty = OK)
 
     @property
@@ -66,6 +68,7 @@ class RunReport:
             f"final equity   : {self.final_equity:,.2f}",
             f"pnl            : {self.pnl:+,.2f} ({self.pnl_pct:+.2%})",
             f"breaker tripped: {self.breaker_tripped}",
+            f"controls       : {self.controls.render()}",
             f"cuadres        : {'OK' if not self.discrepancies else len(self.discrepancies)}",
         ]
         if self.denials:
@@ -97,6 +100,7 @@ class Runner:
         report = RunReport(initial_equity=0.0, final_equity=0.0)
         first = True
         pending: tuple[Intent, int] | None = None     # (approved intent, decided_ts)
+        initial_balances = self.wallet.snapshot()
         anchored = True
         if self.journal is not None:
             self.journal.append_event({"kind": "genesis", "state": {
@@ -150,11 +154,15 @@ class Runner:
 
         report.final_equity = self.wallet.equity(self._last_prices)
         report.breaker_tripped = self.policy.tripped
+        report.controls = control_totals.control_totals(zip(report.fills, report.ref_prices))
+        report.discrepancies.extend(
+            control_totals.reconcile_balances(initial_balances, report.fills, self.wallet.snapshot()))
         if self.journal is not None:
             report.discrepancies.extend(ledger_replay.verify(self.journal, self.policy.config))
         return report
 
     def _settle(self, report: RunReport, intent: Intent, tick: MarketTick) -> None:
+        before = self.wallet.snapshot()
         try:
             fill = self.executor.execute(intent, tick, self.wallet)
         except InsufficientFunds:
@@ -163,9 +171,12 @@ class Runner:
             self._log(report, tick.ts, tick.price, "DENIED",
                       f"{intent.side.value} {intent.base_amount} :: fill_aborted (price moved)")
             return
+        report.discrepancies.extend(
+            control_totals.check_order(fill, tick.price, before, self.wallet.snapshot()))
         notional = fill.base_amount * fill.price
         self.policy.register_fill(tick.ts, notional)
         report.fills.append(fill)
+        report.ref_prices.append(tick.price)
         self._log(report, tick.ts, tick.price, "FILL",
                   f"{fill.side.value} {fill.base_amount} @ {fill.price} "
                   f"fee={fill.fee} :: {intent.reason}")

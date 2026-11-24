@@ -96,9 +96,10 @@ class Fill:
     def base_delta(self) -> float:
         """Signed change to the base balance caused by this fill.
 
-        A BUY fee charged in base reduces the base actually received.
+        A fee charged in base comes out of base on either side: a BUY receives less, a SELL
+        gives up more (before, a SELL fee in base was debited from NEITHER leg).
         """
         base_fee = self.fee if self.fee_currency == "base" else 0.0
         if self.side is Side.BUY:
             return self.base_amount - base_fee
-        return -self.base_amount
+        return -(self.base_amount + base_fee)
