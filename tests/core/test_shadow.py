@@ -162,6 +162,8 @@ def test_journal_event_has_exact_keys(tmp_path):
     b = ShadowBook(_sig(), journal=Journal(str(tmp_path / "s")))
     b.observe(0.0002, ts=42)                      # ENTER
     ev = next(e for e in b.journal.read_ledger() if e.get("kind") == "shadow")
+    seq = ev.pop("seq")                           # stamped by the Journal (WAL order), not by the book
+    assert seq >= 1
     assert set(ev) == {"kind", "ts", "action", "funding", "r", "age"}
     assert ev["ts"] == 42 and ev["action"] == "ENTER"
 
