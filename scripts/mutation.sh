@@ -26,7 +26,7 @@ COMPONENTS=(
   "live_gap  | treasuryforge/risk/live_gap.py     | tests/risk/test_live_gap.py tests/risk/test_live_gap_mutation.py"
   "policy    | treasuryforge/policy.py            | tests/core/test_policy.py tests/core/test_policy_phase2.py tests/core/test_policy_stateful.py tests/core/test_policy_mutation.py"
   "ruin      | treasuryforge/risk/ruin.py         | tests/risk/test_risk_of_ruin.py tests/risk/test_ruin_mutation.py"
-  "orders    | treasuryforge/orders.py            | tests/core/test_orders_idempotency.py"
+  "orders    | treasuryforge/orders.py            | tests/core/test_orders_idempotency.py tests/core/test_orders_crash.py"
   "watchdog  | treasuryforge/watchdog.py          | tests/core/test_watchdog.py"
   "preflight | treasuryforge/preflight.py          | tests/core/test_preflight.py"
   "staleness | treasuryforge/staleness.py          | tests/core/test_staleness.py"
