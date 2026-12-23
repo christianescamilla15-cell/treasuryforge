@@ -15,6 +15,7 @@ Two hard guards:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -22,6 +23,7 @@ from ...types import Intent, Side
 from .wire import build_order_action
 
 MIN_NOTIONAL_USD = 10.0
+_NOT_AN_ORDER = "not an order: it needs one amount and a price, each a finite number above zero"
 
 
 @dataclass(frozen=True)
@@ -70,12 +72,13 @@ class HyperliquidExecutor:
 
     def _guard(self, notional: float, *, reduce_only: bool = False) -> None:
         # the safety cap binds ALWAYS (even a close shouldn't exceed it)
-        if self.max_notional_usd is not None and notional > self.max_notional_usd + 1e-9:
+        # `not <=`: NaN is never greater than the cap, and this is the last check before the venue
+        if self.max_notional_usd is not None and not notional <= self.max_notional_usd + 1e-9:
             raise ValueError(
                 f"order ${notional:.2f} exceeds your safety cap ${self.max_notional_usd:.2f}")
         if reduce_only:
             return                       # a reduce-only CLOSE may be any size (no $10 floor)
-        if notional < MIN_NOTIONAL_USD - 1e-9:
+        if not notional >= MIN_NOTIONAL_USD - 1e-9:
             raise ValueError(
                 f"order ${notional:.2f} is below Hyperliquid's ${MIN_NOTIONAL_USD:.0f} "
                 f"minimum — a ~20-MXN test is impossible here (min ~$10 / ~180 MXN)")
@@ -98,7 +101,10 @@ class HyperliquidExecutor:
             px, tif = float(intent.limit_price), "Gtc"
         else:                                           # market-like: a crossing IOC limit
             px, tif = mid * (1.0 + slippage if is_buy else 1.0 - slippage), "Ioc"
-        sz = intent.base_amount if intent.quote_amount is None else intent.quote_amount / mid
+        size = intent.size(mid)
+        if size is None:
+            return DryRunPreview(False, _NOT_AN_ORDER, coin, is_buy, math.nan, px, math.nan)
+        sz = size.base
         notional = sz * mid
         try:
             self._guard(notional, reduce_only=reduce_only)
@@ -122,7 +128,10 @@ class HyperliquidExecutor:
         coin = intent.symbol
         is_buy = intent.side is Side.BUY        # SELL perp = the short leg of a carry
         px = self._price(coin, price if price is not None else intent.limit_price)
-        sz = intent.base_amount if intent.quote_amount is None else intent.quote_amount / px
+        size = intent.size(px)
+        if size is None:
+            raise ValueError(_NOT_AN_ORDER)
+        sz = size.base
         self._guard(sz * px)
 
         if intent.order_type.value == "MARKET":

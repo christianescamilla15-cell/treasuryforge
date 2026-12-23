@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from treasuryforge import Intent, OrderType, Side
@@ -94,3 +96,34 @@ def test_parse_handles_error_response():
     ex = _ex(max_notional_usd=50.0, response={"status": "err", "response": "insufficient margin"})
     res = ex.place_order(Intent("BTC", Side.BUY, 0.0002), price=65000.0)
     assert not res.ok
+
+
+# -- what isn't an order never reaches the SDK (docs/adr/0005) --------------------------------
+NOT_ORDERS = [Intent("BTC", Side.BUY, bad) for bad in (math.nan, math.inf, -math.inf, 0.0, -1.0)] + [
+    Intent("BTC", Side.BUY, 0.0, quote_amount=bad) for bad in (math.nan, math.inf, -math.inf, 0.0, -13.0)] + [
+    Intent("BTC", Side.BUY, 0.001, quote_amount=13.0)]
+
+
+@pytest.mark.parametrize("intent", NOT_ORDERS)
+def test_an_impossible_amount_is_never_signed(intent):
+    fake = FakeExchange()
+    for cap in (None, 50.0):
+        with pytest.raises(ValueError, match="not an order"):
+            HyperliquidExecutor(fake, FakeInfo(), max_notional_usd=cap).place_order(intent, price=65000.0)
+    assert fake.calls == []
+
+
+@pytest.mark.parametrize("price", [math.nan, math.inf, -65000.0])
+def test_an_impossible_price_is_never_signed(price):
+    fake = FakeExchange()
+    with pytest.raises(ValueError, match="not an order"):
+        HyperliquidExecutor(fake, FakeInfo()).place_order(Intent("BTC", Side.BUY, 0.0002), price=price)
+    assert fake.calls == []
+
+
+def test_a_cap_that_is_not_a_number_lets_nothing_through():
+    fake = FakeExchange()
+    with pytest.raises(ValueError, match="cap"):
+        HyperliquidExecutor(fake, FakeInfo(), max_notional_usd=math.nan).place_order(
+            Intent("BTC", Side.BUY, 0.0002), price=65000.0)
+    assert fake.calls == []

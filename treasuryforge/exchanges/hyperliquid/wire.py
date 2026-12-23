@@ -23,9 +23,10 @@ _TIFS = ("Alo", "Ioc", "Gtc")
 
 
 def float_to_wire(x: float) -> str:
-    """SDK-faithful: round to 8dp, reject lossy rounding, emit a normalized string."""
+    """SDK-faithful: round to 8dp, reject lossy rounding, emit a normalized string.
+    `not <`: NaN and infinity must not reach the wire as text either."""
     rounded = f"{x:.8f}"
-    if abs(float(rounded) - x) >= 1e-12:
+    if not abs(float(rounded) - x) < 1e-12:
         raise ValueError(f"{x} cannot be represented on the wire without loss")
     return f"{Decimal(rounded).normalize():f}"
 

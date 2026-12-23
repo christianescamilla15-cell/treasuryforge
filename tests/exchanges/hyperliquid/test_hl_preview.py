@@ -4,6 +4,8 @@ would crash). No key, no funds, no network."""
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from treasuryforge import Intent, Side
@@ -69,3 +71,28 @@ def test_preview_render_is_readable():
     p = _ex(15.0).preview_order(Intent("ETH", Side.BUY, 0.0, quote_amount=11.0), price=3500.0)
     text = p.render()
     assert "BUY (long) ETH" in text and "NOT signed, NOT sent" in text
+
+
+# -- what isn't an order doesn't build a payload (docs/adr/0005) ------------------------------
+NOT_ORDERS = [Intent("ETH", Side.BUY, bad) for bad in (math.nan, math.inf, -math.inf, 0.0, -1.0)] + [
+    Intent("ETH", Side.BUY, 0.0, quote_amount=bad) for bad in (math.nan, math.inf, -math.inf, 0.0, -13.0)] + [
+    Intent("ETH", Side.BUY, 0.001, quote_amount=13.0)]
+
+
+@pytest.mark.parametrize("reduce_only", [False, True])
+@pytest.mark.parametrize("intent", NOT_ORDERS)
+def test_an_impossible_amount_builds_nothing(intent, reduce_only):
+    # NaN used to come out as a validated payload with size "NaN" on the wire
+    p = _ex(15.0).preview_order(intent, price=3500.0, reduce_only=reduce_only)
+    assert (p.ok, p.action) == (False, None) and p.reason.startswith("not an order: ")
+
+
+@pytest.mark.parametrize("price", [math.nan, math.inf, -3500.0])
+def test_an_impossible_price_builds_nothing(price):
+    p = _ex(15.0).preview_order(Intent("ETH", Side.BUY, 0.004), price=price)
+    assert (p.ok, p.action) == (False, None) and p.reason.startswith("not an order: ")
+
+
+def test_a_cap_that_is_not_a_number_builds_nothing():
+    p = _ex(math.nan).preview_order(Intent("ETH", Side.SELL, 0.004), price=3500.0, reduce_only=True)
+    assert (p.ok, p.action) == (False, None) and "cap" in p.reason
