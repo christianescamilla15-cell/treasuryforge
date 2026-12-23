@@ -126,7 +126,7 @@ def assess_and_report(
     edge_real = dsr >= dsr_min
     ruin_ok = stressed.p_ruin < max_p_ruin
     dd_ok = stressed.expected_max_drawdown < max_expected_drawdown
-    if mu <= 0:
+    if not mu > 0:                 # NaN too: with one in the record there is no mean to speak of
         verdict = "REJECT: NO_EDGE"
     elif not edge_real:
         verdict = "REJECT: EDGE_IS_NOT_RELIABLE"

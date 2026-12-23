@@ -10,6 +10,7 @@ as a whole, so correlated spreads share one budget. Pure, stdlib, offline-testab
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -45,13 +46,14 @@ class Allocation:
 
 def allocate(candidates: Sequence[Candidate],
              caps: AllocatorCaps = _DEFAULT_CAPS) -> list[Allocation]:
-    pos = [c for c in candidates if c.score > 0.0]
+    pos = [c for c in candidates if 0.0 < c.score < math.inf]     # an infinite score would take it all
     if not pos:
         return []
     total_score = sum(c.score for c in pos)
     # 1. proportional to score, then 2. cap per position -- by the TIGHTER of the global cap
     #    and the candidate's own (maturity-tier) cap, so a young strategy can't oversize
-    weights = {c.name: min(c.max_position if c.max_position is not None else caps.max_per_position,
+    weights = {c.name: min(caps.max_per_position,
+                           caps.max_per_position if c.max_position is None else c.max_position,
                            caps.max_total * c.score / total_score) for c in pos}
     # 3. cap per cluster: scale a cluster's members down together if it busts its budget
     clusters: dict[str, list[Candidate]] = {}

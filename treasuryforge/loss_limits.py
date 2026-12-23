@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .types import unmeasured
+
 
 @dataclass(frozen=True)
 class LossLimits:
@@ -50,14 +52,16 @@ class BreakerState:
 
 
 def check_breakers(i: BreakerInput, lim: LossLimits = DEFAULT) -> BreakerState:
-    reasons: list[str] = []
+    """A figure nobody can read pauses trading too: it can't be shown to be inside its limit."""
+    unknown = [name for name in unmeasured(**vars(i)) if name != "days_since_kill"]     # inf = never killed
+    reasons = [f"not a number: {', '.join(unknown)}"] if unknown else []
     if i.pnl_1d <= -lim.max_daily_loss:
         reasons.append(f"daily loss {i.pnl_1d:+.1%} <= -{lim.max_daily_loss:.0%}")
     if i.pnl_7d <= -lim.max_weekly_loss:
         reasons.append(f"weekly loss {i.pnl_7d:+.1%} <= -{lim.max_weekly_loss:.0%}")
     if i.pnl_30d <= -lim.max_monthly_loss:
         reasons.append(f"monthly loss {i.pnl_30d:+.1%} <= -{lim.max_monthly_loss:.0%}")
-    if i.days_since_kill < lim.kill_cooldown_days:
+    if not i.days_since_kill >= lim.kill_cooldown_days:
         reasons.append(f"kill cooldown {i.days_since_kill:.1f}d < {lim.kill_cooldown_days:.0f}d")
     if i.op_errors >= lim.max_op_errors:
         reasons.append(f"op errors {i.op_errors} >= {lim.max_op_errors}")

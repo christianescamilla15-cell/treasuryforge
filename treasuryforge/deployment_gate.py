@@ -17,6 +17,7 @@ unlocks. The track record is injected; the gate is otherwise pure -> offline-tes
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
@@ -59,7 +60,8 @@ class DeploymentGate:
         burden -- the more candidates scanned, the higher the bar a survivor must clear, so a
         wider universe cannot manufacture a false edge. None -> single-trial (legacy)."""
         n = len(returns)
-        days = (max(ts) - min(ts)) / 86400.0 if len(ts) >= 2 else 0.0
+        dated = len(ts) >= 2 and all(map(math.isfinite, ts))
+        days = (max(ts) - min(ts)) / 86400.0 if dated else 0.0
         if n < self.min_intervals or not any(r != 0 for r in returns):
             return GateVerdict(False, 0.0, 0.0, n, days, 0.0,
                                f"insufficient track record (n={n} < {self.min_intervals})")
@@ -69,11 +71,11 @@ class DeploymentGate:
             eq *= (1.0 + r)
         apr = (eq - 1.0) / (days / _DAYS_PER_YEAR) if days > 0 else 0.0
         fails = []
-        if dsr < self.min_dsr:
+        if not dsr >= self.min_dsr:            # `not >=`: a record nobody can measure hasn't earned anything
             fails.append(f"DSR {dsr:.3f} < {self.min_dsr:.2f}")
-        if apr < self.min_net_apr:
+        if not apr >= self.min_net_apr:
             fails.append(f"net APR {apr:+.1%} < {self.min_net_apr:.0%}")
-        if days < self.min_days:
+        if not days >= self.min_days:
             fails.append(f"{days:.1f}d < {self.min_days:.0f}d live")
         if fails:
             return GateVerdict(False, dsr, apr, n, days, 0.0, "; ".join(fails))
@@ -109,6 +111,8 @@ class GatedStrategy:
     def _cap_to_tier(intent: Intent, tick: MarketTick, wallet: SimWallet,
                      tier_fraction: float) -> Intent:
         """Never let a freshly-promoted edge exceed its tier's share of equity."""
+        if intent.amount is None:
+            return intent         # trimming NaN to the cap would turn it into an order; the policy denies it
         budget = tier_fraction * wallet.equity({tick.symbol: tick.price})
         if intent.quote_amount is not None:
             if intent.quote_amount <= budget:

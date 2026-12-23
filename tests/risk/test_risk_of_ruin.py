@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import math
 import random
 
 from treasuryforge.risk import (
+    MonteCarloRuinResult,
     StrategyRiskPolicy,
     block_bootstrap,
     geometric_growth,
@@ -95,3 +97,14 @@ def test_policy_blocks_good_edge_at_too_high_leverage():
     pol = StrategyRiskPolicy(kelly_fraction=0.5, max_leverage=40, max_p_ruin=0.02)
     res = pol.assess(SCALP, leverage=25.0, paths=2000, seed=8)
     assert not res["accepted"]
+
+
+# -- what isn't a number (docs/adr/0005) -----------------------------------------------------
+def test_capital_nobody_can_count_is_lost_not_safe():
+    # a path stopped losing at the NaN: a record that ruins 100% of the time came out at 58%, or 97%,
+    # depending on where it was
+    everything_lost = MonteCarloRuinResult(1.0, 1.0, 1.0, 0.0, {0.20: 1.0, 0.30: 1.0, 0.50: 1.0})
+    for bad in (math.nan, math.inf, -math.inf):
+        for record in ([*[-0.05] * 39, bad], [bad, *[0.001] * 39]):      # last or first: few paths touch it
+            assert monte_carlo_ruin(record, paths=20) == everything_lost
+    assert monte_carlo_ruin([0.001] * 40, leverage=math.nan, paths=20) == everything_lost

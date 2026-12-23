@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import math
 import random
+
+import pytest
 
 from treasuryforge.risk import PageHinkley, make_kill_switch
 
@@ -82,3 +85,22 @@ def test_healthy_stream_never_kills():
         v = ks.observe(ret=0.001 + rng.gauss(0, 0.002), slippage=0.0004, drawdown=0.05)
         assert v is None
     assert not ks.killed
+
+
+# -- what isn't a number (docs/adr/0005) -----------------------------------------------------
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+@pytest.mark.parametrize("figure", ["ret", "slippage", "drawdown"])
+def test_an_observation_that_cannot_be_read_stops_the_strategy(figure, bad):
+    # left in the running mean it blinds the detector: a thousand losses in a row and it never fired
+    ks = make_kill_switch(expectancy_delta=0.0002, expectancy_lambda=0.02,
+                          slippage_delta=0.0001, slippage_lambda=0.02)
+    assert ks.observe(ret=0.001, slippage=0.0005, drawdown=0.01) is None
+    assert ks.observe(**{figure: bad}) == f"KILL: NOT_A_NUMBER ({figure})"
+    assert ks.observe(ret=0.001) == f"KILL: NOT_A_NUMBER ({figure})"
+    assert ks.killed
+
+
+def test_every_figure_that_cannot_be_read_is_named():
+    ks = make_kill_switch(expectancy_delta=0.0002, expectancy_lambda=0.02,
+                          slippage_delta=0.0001, slippage_lambda=0.02)
+    assert ks.observe(ret=math.nan, slippage=0.0005, drawdown=math.inf) == "KILL: NOT_A_NUMBER (ret, drawdown)"

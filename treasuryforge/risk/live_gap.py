@@ -27,6 +27,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from ..backtest.metrics import sharpe_ratio
+from ..types import unmeasured
 
 
 def _mean(xs: Sequence[float]) -> float:
@@ -93,15 +94,19 @@ def assess_backtest_live_gap(
     degradation = (El / Eb) if Eb > 0 else 0.0
     slip_ratio = (realized_slippage / modeled_slippage) if modeled_slippage > 0 else float("inf")
 
-    if Eb <= 0:
+    unknown = unmeasured(backtest=Eb, live=El, modeled_slippage=modeled_slippage,
+                         realized_slippage=realized_slippage)
+    if unknown:                # one NaN return is enough: every comparison below would let it through
+        verdict = f"REJECT: NOT_A_NUMBER ({', '.join(unknown)})"
+    elif Eb <= 0:
         verdict = "REJECT: NO_BACKTEST_EDGE"
     elif n_live < min_live_trades:
         verdict = f"REJECT: INSUFFICIENT_LIVE_DATA ({n_live}/{min_live_trades})"
     elif El <= 0:
         verdict = "REJECT: EDGE_DECAYED"
-    elif degradation < min_degradation:
+    elif not degradation >= min_degradation:
         verdict = "REJECT: BACKTEST_LIVE_GAP"
-    elif slip_ratio > max_slippage_ratio:
+    elif not slip_ratio <= max_slippage_ratio:
         verdict = "REJECT: EXECUTION_EDGE_LEAK"
     else:
         verdict = "APPROVE_STAGE_1: MICRO_CAPITAL"

@@ -63,6 +63,9 @@ def monte_carlo_ruin(
 ) -> MonteCarloRuinResult:
     rng = random.Random(seed)
     rets = list(returns)
+    if not all(map(math.isfinite, rets)):
+        # a path stops losing at the first NaN, and 9 of 10 never reach one in the last trade
+        return MonteCarloRuinResult(1.0, 1.0, 1.0, 0.0, dict.fromkeys(dd_thresholds, 1.0))
     n = n_steps or len(rets)
     ruin = liq = 0
     dds: list[float] = []
@@ -79,7 +82,7 @@ def monte_carlo_ruin(
             if tail_shock_prob and rng.random() < tail_shock_prob:
                 r_eff = -abs(r_eff) * tail_shock_mult
             cap *= (1.0 + leverage * r_eff)
-            if cap <= 0.0:
+            if not cap > 0.0:          # NaN too: capital nobody can count is lost
                 cap = 0.0
                 liquidated = True
                 mdd = 1.0

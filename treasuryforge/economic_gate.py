@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from .cross_venue_economics import CrossVenueEconomics
+from .types import unmeasured
 
 
 class GateResult(str, Enum):
@@ -47,10 +48,12 @@ def economic_gate(econ: CrossVenueEconomics, duty_cycle: float, *,
     cost = gross - econ.net_funding_apr_on_notional       # amortised + hedge + orphan
     ratio = cost / gross
     eff = econ.effective_apr(duty_cycle)
+    if unmeasured(ratio=ratio, eff=eff):
+        return GateVerdict(GateResult.REJECT, ratio, eff, "not a number: nobody can say what this edge pays")
     if ratio >= 1.0 or eff <= 0.0:
         return GateVerdict(GateResult.CORPSE, ratio, eff,
                            f"cost/gross {ratio:.0%}, effective {eff:+.1%}")
-    if ratio > max_cost_gross or eff < min_effective_apr:
+    if not (ratio <= max_cost_gross and eff >= min_effective_apr):
         return GateVerdict(GateResult.REJECT, ratio, eff,
                            f"cost/gross {ratio:.0%} > {max_cost_gross:.0%} or eff {eff:+.1%} thin")
     return GateVerdict(GateResult.PASS, ratio, eff, f"eff {eff:+.1%}, cost/gross {ratio:.0%}")

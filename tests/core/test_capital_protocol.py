@@ -3,6 +3,9 @@ the hard-number promotion gate, and the time-boxed loss breakers."""
 
 from __future__ import annotations
 
+import dataclasses
+import math
+
 import pytest
 
 from treasuryforge.carry_portfolio_allocator import Candidate, allocate
@@ -262,3 +265,34 @@ def test_promotion_duty_cycle_boundary_inclusive():
     crit = PromotionCriteria(min_duty_cycle=0.5)
     ok = evaluate_promotion(dataclasses.replace(_good(), duty_cycle=0.5), crit)
     assert "duty_cycle" not in ok.failures                  # 0.5 >= 0.5 (kills >= -> >)
+
+
+# -- what isn't a number (docs/adr/0005) -----------------------------------------------------
+_IMPOSSIBLE = (math.nan, math.inf, -math.inf)
+_CALM = {"pnl_1d": 0.0, "pnl_7d": 0.0, "pnl_30d": 0.0, "days_since_kill": 99.0, "op_errors": 0, "live_gap": 0.0}
+
+
+@pytest.mark.parametrize("bad", _IMPOSSIBLE)
+@pytest.mark.parametrize("figure", [name for name in _CALM if name != "days_since_kill"])
+def test_a_figure_nobody_can_read_pauses_trading(figure, bad):
+    assert not check_breakers(BreakerInput(**_CALM)).halted
+    assert check_breakers(BreakerInput(**{**_CALM, figure: bad})).reasons[0] == f"not a number: {figure}"
+
+
+def test_infinite_days_since_the_last_kill_mean_never_and_nan_means_nobody_knows():
+    assert not check_breakers(BreakerInput(**{**_CALM, "days_since_kill": math.inf})).halted
+    assert check_breakers(BreakerInput(**{**_CALM, "days_since_kill": math.nan})).reasons == (
+        "kill cooldown nand < 7d",)
+
+
+@pytest.mark.parametrize("bad", _IMPOSSIBLE)
+@pytest.mark.parametrize("figure", list(StrategyStats.__dataclass_fields__))
+def test_no_strategy_is_promoted_on_a_figure_that_is_not_a_number(figure, bad):
+    d = evaluate_promotion(dataclasses.replace(_good(), **{figure: bad}))
+    assert not d.promoted and "measured" in d.failures
+    assert d.checks[-1].detail == f"not a number: {figure}"
+
+
+def test_the_promotion_report_says_when_every_figure_is_a_number():
+    assert evaluate_promotion(_good()).render().split("\n")[-1] == (
+        f"  [PASS] {'measured':18} every figure is a number")

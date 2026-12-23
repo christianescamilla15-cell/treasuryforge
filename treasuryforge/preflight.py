@@ -22,6 +22,7 @@ so this module stays pure and fully unit-testable; the checks themselves are rea
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass, field
 from enum import Enum
@@ -106,7 +107,7 @@ def run_preflight(inp: PreflightInputs) -> PreflightReport:
     checks.append(Check("allowlist_active", len(allowed) > 0, f"{len(allowed)} symbol(s) allowed"))
     cap = float(getattr(cfg, "max_notional_per_tx", 0.0) or 0.0)
     spend_cap = getattr(cfg, "max_notional_per_window", None)
-    caps_ok = cap > 0 and (not live or spend_cap is not None)
+    caps_ok = 0 < cap < math.inf and (not live or (spend_cap is not None and spend_cap < math.inf))
     checks.append(Check("caps_loaded", caps_ok,
                         f"per-tx cap={cap}, spend cap={spend_cap}"))
     ks = bool(getattr(cfg, "kill_switch", False))
