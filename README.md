@@ -23,6 +23,7 @@ every dip, and their brake stops them. Restart them and see which one starts spe
 | The strategy asks for more than the limit per order | Denies it and names the rule |
 | It asks for many small orders instead | The spending limit per time window stops it |
 | The price is old | Denies the order |
+| The amount or the price is negative, or isn’t even a number | Denies the order. A strategy with a figure like that in its record gets no money either |
 | The portfolio falls below its floor | Trips the breaker and approves nothing else. Restarting doesn’t release it |
 | The process is killed halfway through (`kill -9`) | On restart the breaker is still tripped, and no approved order is lost or placed twice |
 | The exchange doesn’t say whether an order arrived | Asks first and only then retries, with the same identifier |
@@ -33,9 +34,9 @@ every dip, and their brake stops them. Restart them and see which one starts spe
 | | |
 |---|---|
 | Rules | [Every business rule](docs/reglas.md) (in Spanish) is mapped to the tests that fail if it breaks |
-| The eight limits | 33 decisions written by hand, with a yes and a no at the edge of each rule. An engine missing one rule fails exactly that one |
+| The eight limits | 45 decisions written by hand, with a yes and a no at the edge of each rule. An engine missing one rule fails exactly that one |
 | Real crashes | The process is killed at every write to disk. In a batch of three orders, it dies at 42 different points |
-| Random histories | 200 histories of up to 40 steps each: nothing approved ever breaks a limit, the breaker or the balance |
+| Random histories | 200 histories of up to 40 steps each, with nonsense orders mixed in: nothing approved ever breaks a limit, the breaker or the balance |
 | The books | Every order and every run is added up again in decimals. If a cent is missing, the run says so |
 | The demo | It runs a copy of the engine in JavaScript. Over 100 histories of restarts, both have to make the same decisions and end with the same cents and the same seal |
 | The tests themselves | At least 85% of the bugs planted on purpose in each component have to be caught |
@@ -68,8 +69,8 @@ flowchart TD
     P -.-> J[("Write-ahead log + checkpoint<br/>survives kill -9")]
 ```
 
-The eight rules, in order: kill switch, drawdown breaker, stale data, allowed symbols, limit per order, orders per time window,
-spending per time window, and solvency. The breaker stops new orders; it doesn’t undo a loss on a position already held.
+The eight rules, in order: kill switch, drawdown breaker, bad or stale data, allowed symbols, limit per order, orders per time
+window, spending per time window, and solvency. The breaker stops new orders; it doesn’t undo a loss on a position already held.
 
 C4 diagrams in [`docs/arquitectura/`](docs/arquitectura/README.md) and decisions in [`docs/adr/`](docs/adr/) (in Spanish).
 

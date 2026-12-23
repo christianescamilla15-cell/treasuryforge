@@ -5,6 +5,7 @@ named in the failures. The bot never operates on a partial environment."""
 from __future__ import annotations
 
 import dataclasses
+import math
 
 import pytest
 
@@ -220,3 +221,10 @@ def test_config_none_paper_fails_caps_but_passes_killswitch(tmp_path):
     r = run_preflight(_inputs(tmp_path, mode="paper", config=None, clock_skew_s=None))
     assert "caps_loaded" in _failed(r)               # default cap 0.0 -> fails
     assert "kill_switch_clear" not in _failed(r)     # default kill_switch False -> passes
+
+
+@pytest.mark.parametrize("cap", ["max_notional_per_tx", "max_notional_per_window"])
+def test_no_limit_is_not_a_cap(tmp_path, cap):
+    # inf is how PolicyConfig says "no limit" on purpose; live, that is not a loaded cap (docs/adr/0005)
+    r = run_preflight(_inputs(tmp_path, config=_cfg(**{cap: math.inf})))
+    assert r.state is StartupState.SAFE_HALTED and _failed(r) == {"caps_loaded"}

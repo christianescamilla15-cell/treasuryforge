@@ -3,6 +3,8 @@ A wrong format here = a rejected or mis-sized live order, so the rules are pinne
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from treasuryforge.exchanges.hyperliquid.wire import (
@@ -62,3 +64,9 @@ def test_build_rejects_bad_tif():
 def test_build_rejects_size_that_rounds_to_zero():
     with pytest.raises(ValueError):
         build_order_action(0, True, 100.0, 0.0001, 2)     # 0.0001 -> 0.0 at 2 dp
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_nan_and_infinity_do_not_reach_the_wire_as_text(bad):
+    with pytest.raises(ValueError, match="cannot be represented on the wire"):
+        float_to_wire(bad)

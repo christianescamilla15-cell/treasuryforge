@@ -9,11 +9,14 @@ Any trip fires a named KILL — and KILL means kill, not 'wait and see'.
   KILL: EDGE_DRIFT_DETECTED       live expectancy drifted down
   KILL: EXECUTION_DEGRADED        realized slippage drifted up
   KILL: DD_EXCEEDS_STRESS_BAND    live drawdown blew past the stress band
+  KILL: NOT_A_NUMBER              an observation that can't be read: a guard gone blind is a guard gone
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+from ..types import unmeasured
 
 
 class PageHinkley:
@@ -65,6 +68,11 @@ class DriftKillSwitch:
         """Feed the latest live observations. Returns a KILL verdict the first time
         any guard trips, then stays killed."""
         if self.killed:
+            return self.reason
+        seen = {"ret": ret, "slippage": slippage, "drawdown": drawdown}
+        unknown = unmeasured(**{name: value for name, value in seen.items() if value is not None})
+        if unknown:            # it would stay in the running mean, and the detector would never fire again
+            self._kill(f"KILL: NOT_A_NUMBER ({', '.join(unknown)})")
             return self.reason
         if drawdown is not None and drawdown > self.stress_dd_band:
             self._kill(f"KILL: DD_EXCEEDS_STRESS_BAND ({drawdown:.0%} > {self.stress_dd_band:.0%})")

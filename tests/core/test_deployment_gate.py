@@ -4,8 +4,12 @@ net APR, intervals AND days all clear, sizing the freshly-promoted edge down to 
 
 from __future__ import annotations
 
+import math
+
+import pytest
+
 from treasuryforge.backtest.metrics import deflated_sharpe_ratio
-from treasuryforge.deployment_gate import DeploymentGate, GatedStrategy
+from treasuryforge.deployment_gate import DeploymentGate, GatedStrategy, GateVerdict
 from treasuryforge.risk.stages import STAGE_CAPITAL, Stage
 from treasuryforge.types import Intent, MarketTick, Side
 from treasuryforge.wallet import SimWallet
@@ -75,9 +79,11 @@ class _FakeSignal:
     def __init__(self, intent: Intent | None) -> None:
         self.intent = intent
         self.calls = 0
+        self.seen: tuple[MarketTick, SimWallet] | None = None
 
     def decide(self, tick: MarketTick, wallet: SimWallet) -> Intent | None:
         self.calls += 1
+        self.seen = (tick, wallet)
         return self.intent
 
 
@@ -115,3 +121,89 @@ def test_tier_cap_applies_to_quote_amount_orders() -> None:
     gs = GatedStrategy(sig, track_record=lambda: (_STRONG, _SPAN_20D))
     out = gs.decide(_tick(), SimWallet(10_000))
     assert out is not None and out.quote_amount == 100.0   # capped to the 1% tier budget
+
+
+# -- the exact figures it reports, and where each bar sits -------------------------------------
+_DSR = deflated_sharpe_ratio(_STRONG, n_trials=1)
+_DAYS = _SPAN_20D[-1] / 86400
+_APR = (math.prod(1 + r for r in _STRONG) - 1) / (_DAYS / 365)
+
+
+def test_the_verdict_reports_exactly_what_it_measured() -> None:
+    assert DeploymentGate().evaluate(_STRONG, _SPAN_20D) == GateVerdict(
+        True, _DSR, pytest.approx(_APR), 50, _DAYS, 0.01, f"DSR {_DSR:.3f} & APR {_APR:+.1%} over 50 intervals / 20.0d")
+    assert DeploymentGate(min_days=21).evaluate(_STRONG, _SPAN_20D) == GateVerdict(
+        False, _DSR, pytest.approx(_APR), 50, _DAYS, 0.0, "20.0d < 21d live")
+    assert DeploymentGate().evaluate(_STRONG[:29], _SPAN_20D) == GateVerdict(
+        False, 0.0, 0.0, 29, _DAYS, 0.0, "insufficient track record (n=29 < 30)")
+
+
+def test_a_record_of_a_few_hours_still_has_an_apr() -> None:
+    half_a_day = [i * 43200 // 49 for i in range(50)]
+    v = DeploymentGate().evaluate(_STRONG, half_a_day)
+    assert (v.days, v.reason) == (0.5, "0.5d < 14d live") and v.apr == pytest.approx(_APR * _DAYS / 0.5)
+
+
+def test_the_days_live_are_a_span_whatever_the_calendar_says() -> None:
+    today = [1_766_000_000 + t for t in _SPAN_20D]
+    assert DeploymentGate().evaluate(_STRONG, today) == DeploymentGate().evaluate(_STRONG, _SPAN_20D)
+
+
+def test_every_bar_is_cleared_by_reaching_it() -> None:
+    v = DeploymentGate().evaluate(_STRONG, _SPAN_20D)
+    assert DeploymentGate(min_dsr=v.dsr, min_net_apr=v.apr, min_intervals=v.n, min_days=v.days).evaluate(
+        _STRONG, _SPAN_20D).deploy is True
+
+
+def _gated(intent: Intent, tick: MarketTick, wallet: SimWallet) -> Intent:
+    sig = _FakeSignal(intent)
+    out = GatedStrategy(sig, track_record=lambda: (_STRONG, _SPAN_20D)).decide(tick, wallet)
+    assert out is not None and sig.seen == (tick, wallet)       # the signal sees the real tick and wallet
+    return out
+
+
+@pytest.mark.parametrize("wants, gets", [
+    (Intent("BTC", Side.BUY, 100.0, reason="dip"), Intent("BTC", Side.BUY, 60.0, reason="dip [tier-capped 1%]")),
+    (Intent("BTC", Side.BUY, 60.0, reason="dip"), Intent("BTC", Side.BUY, 60.0, reason="dip")),
+    (Intent("BTC", Side.BUY, 0.0, quote_amount=31.0, reason="dip"),
+     Intent("BTC", Side.BUY, 0.0, quote_amount=30.0, reason="dip [tier-capped 1%]")),
+    (Intent("BTC", Side.BUY, 0.0, quote_amount=30.0, reason="dip"),
+     Intent("BTC", Side.BUY, 0.0, quote_amount=30.0, reason="dip")),
+])
+def test_the_tier_is_a_share_of_everything_the_wallet_is_worth(wants: Intent, gets: Intent) -> None:
+    # 1,000 in cash + 4,000 units at 0.50 = 3,000 -> 1% is 30, or 60 units
+    assert _gated(wants, MarketTick("BTC", 0.5, 1), SimWallet(1_000.0, {"BTC": 4_000.0})) == gets
+
+
+def test_without_a_price_the_tier_has_room_for_nothing() -> None:
+    assert _gated(Intent("BTC", Side.BUY, 1.0), MarketTick("BTC", 0.0, 1), SimWallet(1_000.0)).base_amount == 0.0
+
+
+# -- what isn't a number (docs/adr/0005) -----------------------------------------------------
+_IMPOSSIBLE = (math.nan, math.inf, -math.inf)
+
+
+@pytest.mark.parametrize("bad", _IMPOSSIBLE)
+@pytest.mark.parametrize("where", [0, 25, 49])
+def test_a_record_with_an_impossible_return_or_date_does_not_deploy(bad: float, where: int) -> None:
+    returns, dates = list(_STRONG), list(_SPAN_20D)
+    returns[where] = bad
+    assert DeploymentGate().evaluate(returns, _SPAN_20D).deploy is False
+    dates[where] = bad
+    v = DeploymentGate().evaluate(_STRONG, dates)
+    assert (v.deploy, v.days, v.reason) == (False, 0.0, "net APR +0.0% < 5%; 0.0d < 14d live")
+
+
+@pytest.mark.parametrize("bar", ["min_dsr", "min_net_apr", "min_days"])
+def test_a_bar_that_is_not_a_number_is_not_cleared(bar: str) -> None:
+    v = DeploymentGate(**{bar: math.nan}).evaluate(_STRONG, _SPAN_20D)
+    assert v.deploy is False and v.tier_fraction == 0.0 and v.reason.count(";") == 0
+
+
+@pytest.mark.parametrize("intent", [Intent("BTC", Side.BUY, bad) for bad in (*_IMPOSSIBLE, -1.0)]
+                         + [Intent("BTC", Side.BUY, 0.0, quote_amount=bad) for bad in (*_IMPOSSIBLE, -1.0)]
+                         + [Intent("BTC", Side.BUY, 5.0, quote_amount=500.0)])
+def test_the_tier_cap_does_not_turn_nonsense_into_an_order(intent: Intent) -> None:
+    # trimmed to the cap, NaN used to come out as the largest order the tier allows
+    gs = GatedStrategy(_FakeSignal(intent), track_record=lambda: (_STRONG, _SPAN_20D))
+    assert gs.decide(_tick(), SimWallet(10_000)) is intent

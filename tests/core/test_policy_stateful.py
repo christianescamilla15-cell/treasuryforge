@@ -12,6 +12,7 @@ copying policy.py — so a bug in the engine cannot hide behind a matching bug h
 from __future__ import annotations
 
 import json
+import math
 
 from hypothesis import settings
 from hypothesis import strategies as st
@@ -24,6 +25,8 @@ FEE = 0.001
 CAP = 500.0
 WINDOW = 10
 SPEND_BUDGET = 1000.0
+# what an agent, or a feed, can write where a number above zero goes
+IMPOSSIBLE = st.sampled_from([math.nan, math.inf, -math.inf, 0.0, -1e-9]) | st.floats(max_value=0.0)
 
 
 class PolicyMachine(RuleBasedStateMachine):
@@ -51,12 +54,13 @@ class PolicyMachine(RuleBasedStateMachine):
         amount=st.floats(min_value=0.01, max_value=30.0),
         price=st.floats(min_value=10.0, max_value=300.0),
         side=st.sampled_from([Side.BUY, Side.SELL]),
+        in_money=st.booleans(),
     )
-    def step(self, amount: float, price: float, side: Side) -> None:
+    def step(self, amount: float, price: float, side: Side, in_money: bool) -> None:
         self.ts += 1
         tick = MarketTick("TOKEN", price, self.ts)
-        intent = Intent("TOKEN", side, amount)
         notional = amount * price
+        intent = Intent("TOKEN", side, 0.0, quote_amount=notional) if in_money else Intent("TOKEN", side, amount)
 
         verdict = self.engine.evaluate(intent, tick, self.wallet)
 
@@ -71,11 +75,36 @@ class PolicyMachine(RuleBasedStateMachine):
             else:
                 assert amount <= self.wallet.base_balance("TOKEN") + 1e-9
             # advance state exactly as the runner would
-            self.executor.execute(intent, tick, self.wallet)
+            fill = self.executor.execute(intent, tick, self.wallet)
+            # PROMISE 6: what trades is what was approved, whichever way the amount was written
+            assert math.isclose(fill.base_amount * price, notional, rel_tol=1e-12)
             self.engine.register_fill(self.ts, notional)
 
         if self.engine.tripped:
             self.ever_tripped = True
+
+    @rule(
+        amount=IMPOSSIBLE,
+        price=IMPOSSIBLE,
+        side=st.sampled_from([Side.BUY, Side.SELL]),
+        wrong=st.sampled_from(["units", "money", "price", "both amounts"]),
+    )
+    def nonsense(self, amount: float, price: float, side: Side, wrong: str) -> None:
+        # PROMISE 7: what can't be an amount or a price is denied, and leaves no trace
+        self.ts += 1
+        intent = {"units": Intent("TOKEN", side, amount),
+                  "money": Intent("TOKEN", side, 0.0, quote_amount=amount),
+                  "price": Intent("TOKEN", side, 1.0),
+                  "both amounts": Intent("TOKEN", side, 1.0, quote_amount=1.0)}[wrong]
+        before = self.engine.snapshot()
+        verdict = self.engine.evaluate(
+            intent, MarketTick("TOKEN", price if wrong == "price" else 100.0, self.ts), self.wallet)
+        assert not verdict.allowed
+        after = self.engine.snapshot()
+        assert (after["recent_ts"], after["spend"]) == (before["recent_ts"], before["spend"])
+        if wrong == "price":
+            assert after == before
+        self.ever_tripped = self.ever_tripped or self.engine.tripped
 
     @rule()
     def restart(self) -> None:

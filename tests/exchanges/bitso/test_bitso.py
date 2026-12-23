@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 
 import pytest
 
@@ -131,3 +132,25 @@ def test_5xx_is_indeterminate_not_retryable():
     from treasuryforge.exchanges.bitso.errors import INDETERMINATE, classify
     assert classify(503) == INDETERMINATE
     assert classify(0) == INDETERMINATE            # timeout
+
+
+# -- what isn't an order is never signed (docs/adr/0005) ---------------------------------------
+NOT_ORDERS = [Intent("BTC", Side.BUY, bad) for bad in (math.nan, math.inf, -math.inf, 0.0, -1.0)] + [
+    Intent("BTC", Side.BUY, 0.0, quote_amount=bad) for bad in (math.nan, math.inf, -math.inf, 0.0, -13.0)] + [
+    Intent("BTC", Side.BUY, 0.001, quote_amount=13.0)]
+
+
+@pytest.mark.parametrize("intent", NOT_ORDERS)
+def test_an_impossible_amount_is_never_signed(intent):
+    ex, ft = _exec([])
+    with pytest.raises(ValueError, match="one amount"):
+        ex.place_order(intent, "o")
+    assert ft.calls == []
+
+
+@pytest.mark.parametrize("price", [math.nan, math.inf, 0.0, -1.0])
+def test_a_limit_order_needs_a_price_that_can_be_one(price):
+    ex, ft = _exec([])
+    with pytest.raises(ValueError, match="requires limit_price"):
+        ex.place_order(Intent("BTC", Side.SELL, 0.001, order_type=OrderType.LIMIT, limit_price=price), "o")
+    assert ft.calls == []

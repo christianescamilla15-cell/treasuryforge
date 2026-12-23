@@ -25,7 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 
-from ...types import Fill, Intent, OrderType, Side
+from ...types import Fill, Intent, OrderType, Side, as_amount
 from .errors import FATAL_AUTH, NON_RETRYABLE, SUBMITTED, BitsoError, classify
 from .signer import BitsoSigner
 
@@ -72,6 +72,8 @@ class BitsoExecutor:
         return self.transport(method, path, body, {"Authorization": header})
 
     def _to_params(self, intent: Intent) -> dict:
+        if intent.amount is None:             # never sign what can't be traded, or two amounts at once
+            raise ValueError("the order needs one amount: a finite number above zero, in base or in quote")
         book = self._book(intent.symbol)
         side = "buy" if intent.side is Side.BUY else "sell"
         if intent.order_type is OrderType.MARKET:
@@ -84,12 +86,13 @@ class BitsoExecutor:
                 params["major"] = _dec(intent.base_amount)
             return params
         # LIMIT
-        if intent.limit_price is None:
+        limit_price = as_amount(intent.limit_price)
+        if limit_price is None:
             raise ValueError("LIMIT order requires limit_price")
         if intent.quote_amount is not None:
             raise ValueError("quote_amount is not valid for a LIMIT order")
         return {"book": book, "side": side, "type": "limit",
-                "major": _dec(intent.base_amount), "price": _dec(intent.limit_price)}
+                "major": _dec(intent.base_amount), "price": _dec(limit_price)}
 
     @staticmethod
     def _error(status: int, payload: dict) -> BitsoError:

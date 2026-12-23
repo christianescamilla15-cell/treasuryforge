@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from treasuryforge.carry_portfolio_allocator import (
@@ -84,3 +86,16 @@ def test_cluster_cap_scales_members_together():
     allocs = {a.name: a.weight for a in allocate(cands)}
     # step1 each min(0.25, 0.5)=0.25; cluster sum 0.5 > 0.40 -> scale 0.8 -> 0.20 each
     assert allocs["a"] == pytest.approx(0.20) and allocs["b"] == pytest.approx(0.20)
+
+
+# -- what isn't a number (docs/adr/0005) -----------------------------------------------------
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_an_impossible_score_gets_no_capital_and_takes_none_from_the_rest(bad):
+    # an infinite score used to leave with its whole cap and the real one with zero
+    assert [(a.name, a.weight) for a in allocate([Candidate("real", "A", 1.0), Candidate("odd", "B", bad)])] == [
+        ("real", 0.25)]
+
+
+def test_a_candidates_own_cap_never_raises_the_global_one():
+    allocs = allocate([Candidate("greedy", "A", 1.0, max_position=0.90), Candidate("b", "B", 1.0)])
+    assert {a.name: a.weight for a in allocs} == {"greedy": 0.25, "b": 0.25}

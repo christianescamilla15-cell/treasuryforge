@@ -5,6 +5,29 @@
 Escribe a **christianescamilla15@gmail.com** con el asunto «Seguridad: treasuryforge». Respondo en 72 horas
 hábiles y publico el arreglo con su aviso. Por favor no abras un issue público para vulnerabilidades.
 
+## Avisos · Advisories
+
+### 2026-12-23 · Un número imposible pasaba los límites y abría las compuertas de capital
+
+**Afecta a la 0.1.0. Corregido en la 0.2.0.** Una orden con cantidad `NaN` se aprobaba y, desde ahí, el presupuesto de gasto ya
+no detenía ninguna; con una cantidad negativa el dinero se movía al revés y el presupuesto crecía; con dos montos a la
+vez se juzgaba uno y se ejecutaba el otro; y un activo se valuaba con el precio de otro. Un solo `NaN` en el historial de
+una estrategia podía darle capital o dejar ciego a su detector de deriva.
+
+- **Qué hacer:** actualiza a la 0.2.0 y reinicia lo que esté corriendo. Un estado que la 0.1.0 haya guardado con
+  cantidades imposibles vuelve con el freno cerrado o con la ventana de gasto llena, para que alguien lo revise.
+- **Si todavía no puedes:** antes de evaluar una propuesta, niega la que traiga dos montos, un símbolo distinto al del tick,
+  o un monto o un precio que no cumpla `isinstance(x, (int, float)) and 0 < x < math.inf`.
+- Lo encontré al revisar aquí el mismo defecto de Tollgate, la biblioteca que salió de este motor. El detalle está
+  en el [ADR 0005](docs/adr/0005-un-numero-imposible-no-pasa.md).
+
+**In English.** *Affects 0.1.0, fixed in 0.2.0.* An order for `NaN` units was approved, and from then on the spend budget
+stopped nothing; a negative amount moved the money backwards and made the budget grow; with two amounts at once, one was
+judged and the other traded; and one asset was valued at another's price. A single `NaN` in a strategy's record could
+earn it capital or blind its drift detector. Upgrade and restart whatever is running. If you can't yet, deny any proposal with
+two amounts, a symbol other than the tick's, or an amount or price that fails
+`isinstance(x, (int, float)) and 0 < x < math.inf`.
+
 ## Qué revisa cada cambio
 
 | Revisión | Herramienta | Dónde | Bloquea |

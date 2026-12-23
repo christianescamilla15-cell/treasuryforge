@@ -19,6 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import IntEnum
 
+from ..types import unmeasured
+
 
 class Stage(IntEnum):
     DEAD = -1
@@ -95,7 +97,9 @@ def evaluate_stage(current: Stage, perf: LivePerformance) -> StageDecision:
         return StageDecision(current, to, "DEMOTE", "; ".join(dem), STAGE_CAPITAL[to])
 
     # -- PROMOTE ----------------------------------------------------------
-    if (perf.edge_retention >= 0.70 and perf.slippage_ratio <= 1.5
+    #    A figure nobody can read doesn't prove a strategy is dangerous, nor earns it more capital.
+    unknown = unmeasured(**vars(perf))
+    if (not unknown and perf.edge_retention >= 0.70 and perf.slippage_ratio <= 1.5
             and perf.live_dd <= perf.expected_dd_p75 and perf.sample_size >= perf.min_sample):
         to = Stage(min(int(current) + 1, int(Stage.CAPPED_PRODUCTION)))
         if to == current:
@@ -108,5 +112,6 @@ def evaluate_stage(current: Stage, perf: LivePerformance) -> StageDecision:
 
     # -- HOLD -------------------------------------------------------------
     return StageDecision(current, current, "HOLD",
-                         "mixed but not dangerous — gather more live data",
+                         f"not a number: {', '.join(unknown)} — measure it first" if unknown
+                         else "mixed but not dangerous — gather more live data",
                          STAGE_CAPITAL[current])

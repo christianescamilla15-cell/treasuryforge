@@ -16,6 +16,7 @@ operation — but only after the local validation gates are green.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 
 from . import control_totals, ledger_replay
@@ -25,8 +26,33 @@ from .executor import Executor
 from .journal import Journal
 from .market import MarketSimulator
 from .policy import PolicyEngine
-from .types import Fill, Intent, MarketTick, Verdict
-from .wallet import InsufficientFunds, SimWallet
+from .types import Fill, Intent, MarketTick, Verdict, as_amount, shown
+from .wallet import FillRejected, InsufficientFunds, SimWallet
+
+
+def _written(value: object) -> object:
+    """What somebody else wrote, as it came if JSON can hold it, or as text: NaN isn't JSON."""
+    try:
+        json.dumps(value, allow_nan=False)
+    except (TypeError, ValueError, RecursionError):
+        return shown(value)
+    return value
+
+
+def _order(intent: Intent) -> str:
+    """The intent in words, for the ledger: "BUY 2.0", or "BUY $50.0" when it states money."""
+    stated, sign = (intent.base_amount, "") if intent.quote_amount is None else (intent.quote_amount, "$")
+    return f"{intent.side.value} {sign}{shown(stated) if intent.amount is None else intent.amount}"
+
+
+def _decision(tick: MarketTick, intent: Intent, verdict: Verdict) -> dict:
+    """The audit entry: what was proposed, as it was written, and what the policy answered."""
+    proposed = {"symbol": _written(intent.symbol), "side": intent.side.value,
+                "base_amount": _written(intent.base_amount)}
+    if intent.quote_amount is not None:
+        proposed["quote_amount"] = _written(intent.quote_amount)
+    return {"ts": tick.ts, "price": _written(tick.price), "intent": proposed,
+            "allowed": verdict.allowed, "reason": verdict.reason}
 
 
 @dataclass
@@ -108,9 +134,8 @@ class Runner:
             anchored = self.policy.snapshot()["starting_equity"] is not None
 
         for tick in self.market.ticks(steps):
-            prices = {tick.symbol: tick.price}
-            if first:
-                report.initial_equity = self.wallet.equity(prices)
+            if first and as_amount(tick.price) is not None:
+                report.initial_equity = self.wallet.equity({tick.symbol: tick.price})
                 first = False
 
             # settle a previously-approved intent at THIS tick's price
@@ -126,25 +151,20 @@ class Runner:
             was_tripped = self.policy.tripped
             verdict: Verdict = self.policy.evaluate(intent, tick, self.wallet)
             if self.journal is not None:
-                if not anchored:
+                anchor = self.policy.snapshot()["starting_equity"]
+                if not anchored and anchor is not None:      # None until the first price that can be one
                     anchored = True
-                    self.journal.append_event({"kind": "anchor", "ts": tick.ts, "starting_equity":
-                                               self.policy.snapshot()["starting_equity"]})
+                    self.journal.append_event({"kind": "anchor", "ts": tick.ts, "starting_equity": anchor})
                 if self.policy.tripped and not was_tripped:
                     # a freshly latched breaker is money-relevant — persist it before announcing it
                     self.journal.append_event({"kind": "trip", "ts": tick.ts, "reason": verdict.reason})
                     self.journal.checkpoint(self._state(tick.ts))
             if self.audit is not None:
-                self.audit.record({
-                    "ts": tick.ts, "price": tick.price,
-                    "intent": {"symbol": intent.symbol, "side": intent.side.value,
-                               "base_amount": intent.base_amount},
-                    "allowed": verdict.allowed, "reason": verdict.reason,
-                })
+                self.audit.record(_decision(tick, intent, verdict))
             if not verdict.allowed:
                 self._tally_denial(report, verdict.reason)
                 self._log(report, tick.ts, tick.price, "DENIED",
-                          f"{intent.side.value} {intent.base_amount} :: {verdict.reason}")
+                          f"{_order(intent)} :: {verdict.reason}")
                 continue
 
             if self.execution_delay <= 0:
@@ -165,11 +185,11 @@ class Runner:
         before = self.wallet.snapshot()
         try:
             fill = self.executor.execute(intent, tick, self.wallet)
-        except InsufficientFunds:
-            # price moved between decision and fill — abort, never overdraw
-            self._tally_denial(report, "DENY:fill_aborted price_moved")
-            self._log(report, tick.ts, tick.price, "DENIED",
-                      f"{intent.side.value} {intent.base_amount} :: fill_aborted (price moved)")
+        except FillRejected as refused:
+            # between decision and fill the price moved, or stopped being one — abort, never overdraw
+            why = "price moved" if isinstance(refused, InsufficientFunds) else "impossible fill"
+            self._tally_denial(report, f"DENY:fill_aborted {why.replace(' ', '_')}")
+            self._log(report, tick.ts, tick.price, "DENIED", f"{_order(intent)} :: fill_aborted ({why})")
             return
         report.discrepancies.extend(
             control_totals.check_order(fill, tick.price, before, self.wallet.snapshot()))
@@ -192,7 +212,8 @@ class Runner:
     _last_prices: dict[str, float] = field(default_factory=dict)
 
     def _log(self, report: RunReport, ts: int, price: float, kind: str, detail: str) -> None:
-        self._last_prices = {self.market.symbol: price}
+        if as_amount(price) is not None:           # a price that can't be one doesn't mark the wallet
+            self._last_prices = {self.market.symbol: price}
         report.ledger.append(
             LedgerEvent(ts, price, kind, detail, self.wallet.equity(self._last_prices))
         )

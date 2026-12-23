@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import math
+
+import pytest
+
 from treasuryforge.risk import LivePerformance, Stage, evaluate_stage
 
 
@@ -83,3 +87,25 @@ def test_dead_stays_dead():
 def test_render():
     out = evaluate_stage(Stage.PAPER_LIVE, perf()).render()
     assert "PROMOTE" in out and "MICRO_CAPITAL" in out
+
+
+# -- what isn't a number (docs/adr/0005) -----------------------------------------------------
+FIGURES = ("edge_retention", "slippage_ratio", "live_dd", "expected_dd_p75", "expected_dd_p90",
+           "stress_dd_p95", "sample_size", "min_sample")
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+@pytest.mark.parametrize("figure", FIGURES)
+def test_nobody_climbs_on_a_figure_that_is_not_a_number(figure, bad):
+    assert evaluate_stage(Stage.MICRO_CAPITAL, perf()).action == "PROMOTE"
+    d = evaluate_stage(Stage.MICRO_CAPITAL, perf(**{figure: bad}))
+    assert d.action != "PROMOTE" and d.capital_fraction <= 0.01
+    if math.isnan(bad):
+        assert (d.action, d.to_stage) == ("HOLD", Stage.MICRO_CAPITAL)
+        assert d.reason == f"not a number: {figure} — measure it first"
+
+
+def test_an_unknown_figure_hides_no_reason_to_stop():
+    unknown = {"expected_dd_p75": math.nan}
+    assert evaluate_stage(Stage.SMALL_CAPITAL, perf(live_dd=0.35, **unknown)).action == "KILL"
+    assert evaluate_stage(Stage.SMALL_CAPITAL, perf(edge_retention=0.40, **unknown)).action == "DEMOTE"

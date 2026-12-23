@@ -102,7 +102,7 @@ def risk_violations(args) -> list[str]:
     out = []
     for knob, (safe, riskier) in SAFE_LIMITS.items():
         value = getattr(args, knob)
-        if (value > safe) if riskier == "above" else (value < safe):
+        if not (value <= safe if riskier == "above" else value >= safe):     # NaN is not a safe value
             out.append(f"--{knob.replace('_', '-')} {value} is {riskier} the safe {safe}: "
                        f"needs --allow-high-limits")
     return out

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import math
+
+import pytest
+
 from treasuryforge.risk import assess_backtest_live_gap
 
 BT = [0.001] * 100                  # backtest expectancy +0.001/trade
@@ -50,3 +54,27 @@ def test_render_has_sections():
     out = _gap([0.0008] * 50, maker_fill_rate=0.6).render()
     for s in ("BACKTEST", "PAPER LIVE", "GAP", "EXECUTION QUALITY", "VERDICT"):
         assert s in out
+
+
+# -- what isn't a number (docs/adr/0005) -----------------------------------------------------
+IMPOSSIBLE = (math.nan, math.inf, -math.inf)
+
+
+@pytest.mark.parametrize("bad", IMPOSSIBLE)
+def test_one_impossible_return_is_enough_to_reject(bad):
+    # a strategy that LOSES live, with a single NaN among its returns, used to be approved for capital
+    assert _gap([-0.0005] * 49 + [bad]).verdict == "REJECT: NOT_A_NUMBER (live)"
+    r = assess_backtest_live_gap("X", [*BT[:-1], bad], [0.0008] * 50,
+                                 modeled_slippage=0.0005, realized_slippage=0.0005)
+    assert r.verdict == "REJECT: NOT_A_NUMBER (backtest)"
+
+
+@pytest.mark.parametrize("bad", IMPOSSIBLE)
+@pytest.mark.parametrize("figure", ["modeled_slippage", "realized_slippage"])
+def test_an_impossible_slippage_is_rejected(figure, bad):
+    assert _gap([0.0008] * 50, **{figure: bad}).verdict == f"REJECT: NOT_A_NUMBER ({figure})"
+
+
+def test_a_threshold_that_is_not_a_number_approves_nothing():
+    assert _gap([0.0008] * 50, min_degradation=math.nan).verdict == "REJECT: BACKTEST_LIVE_GAP"
+    assert _gap([0.0008] * 50, max_slippage_ratio=math.nan).verdict == "REJECT: EXECUTION_EDGE_LEAK"

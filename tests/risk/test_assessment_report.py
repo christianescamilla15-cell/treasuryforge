@@ -48,3 +48,13 @@ def test_render_has_all_sections():
     for section in ("RAW METRICS", "VALIDATION", "SIZING", "RISK", "VERDICT"):
         assert section in out
     assert "UNSTABLE" in out                  # a negative fold flags instability
+
+
+def test_one_nan_in_the_record_is_no_edge_even_if_the_dsr_was_measured_elsewhere():
+    # it loses on average; with a single NaN the report used to say ACCEPT: DEPLOY_SMALL (docs/adr/0005)
+    gentle = {"dsr": 0.9, "adverse_shift": 0.0, "tail_shock_prob": 0.0, "paths": 200}
+    bleeds = _series(-0.01, n=100)
+    assert assess_and_report("bleeds", bleeds, **gentle).verdict == "REJECT: NO_EDGE"
+    r = assess_and_report("blind", [*bleeds, float("nan")], **gentle)
+    assert r.verdict == "REJECT: NO_EDGE" and not r.accepted
+    assert r.risk["p_ruin_naive"] == r.risk["p_ruin_stressed"] == 1.0

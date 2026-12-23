@@ -3,6 +3,8 @@ PASS only when net-positive on capital with comfortable cost/gross."""
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from treasuryforge.cross_venue_economics import CrossVenueEconomics, cross_venue_economics
@@ -97,3 +99,22 @@ def test_pass_and_corpse_reasons_exact():
     c = economic_gate(cross_venue_economics(0.30, hold_hours=24), duty_cycle=1.0)
     assert c.result is GateResult.CORPSE
     assert c.reason == f"cost/gross {c.cost_gross_ratio:.0%}, effective {c.effective_apr:+.1%}"
+
+
+# -- what isn't a number (docs/adr/0005) -----------------------------------------------------
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+@pytest.mark.parametrize("figure", ["gross", "net_funding", "net_cap", "duty_cycle"])
+def test_nothing_passes_on_a_figure_that_is_not_a_number(figure, bad):
+    figures = {"gross": 0.35, "net_funding": 0.30, "net_cap": 0.20, "duty_cycle": 0.9}
+    assert economic_gate(_econ(*list(figures.values())[:3]), 0.9).is_pass
+    *econ, duty = {**figures, figure: bad}.values()
+    v = economic_gate(_econ(*econ), duty)
+    if figure == "gross" and bad == -math.inf:
+        assert (v.result, v.reason) == (GateResult.CORPSE, "no spread")
+    else:
+        assert (v.result, v.reason) == (GateResult.REJECT, "not a number: nobody can say what this edge pays")
+
+
+@pytest.mark.parametrize("bar", ["max_cost_gross", "min_effective_apr"])
+def test_a_threshold_that_is_not_a_number_lets_nothing_through(bar):
+    assert economic_gate(_econ(0.35, 0.30, 0.20), 0.9, **{bar: math.nan}).result is GateResult.REJECT

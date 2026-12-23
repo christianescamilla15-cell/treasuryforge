@@ -9,6 +9,8 @@ breaker, and the HMAC audit chain verifies. Run by the CI job «api»:
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -69,6 +71,40 @@ def test_evaluate_rejects_a_malformed_config(client):
                     json={"symbol": "TOKEN", "side": "BUY", "notional": 1.0, "price": 1.0,
                           "config": {"max_tx_per_window": "many"}})
     assert r.status_code == 400 and "invalid config" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("field", ["notional", "price"])
+@pytest.mark.parametrize("number", ["1e999", "Infinity", "-1e999", "NaN", "-5"])
+def test_a_number_that_is_not_an_amount_is_a_422(client, field, number):
+    # json reads 1e999 as infinity: these used to be a 500 (docs/adr/0005)
+    body = json.dumps({"symbol": "TOKEN", "side": "BUY", "notional": 100, "price": 100})
+    body = body.replace(f'"{field}": 100', f'"{field}": {number}')
+    r = client.post("/api/policy/evaluate", headers={"Content-Type": "application/json"}, content=body)
+    assert r.status_code == 422 and r.json()["detail"][0]["loc"] == ["body", field]
+
+
+@pytest.mark.parametrize(("side", "status"), [
+    ("BUY", 200), ("sell", 200), ("BYU", 422), ("", 422), ("BUY\n", 422),
+])
+def test_only_buy_and_sell_are_sides(client, side, status):
+    # anything that wasn't BUY used to be evaluated as a sale
+    r = client.post("/api/policy/evaluate",
+                    json={"symbol": "TOKEN", "side": side, "notional": 1.0, "price": 1.0})
+    assert r.status_code == status
+
+
+@pytest.mark.parametrize("config", [{"allowed_symbols": "TOKEN"}, {"starting_quote": "many"},
+                                    {"max_drawdown_pct": 15}, {"window_steps": 0}])
+def test_a_config_that_would_not_limit_anything_is_a_400(client, config):
+    r = client.post("/api/policy/evaluate",
+                    json={"symbol": "T", "side": "BUY", "notional": 1.0, "price": 1.0, "config": config})
+    assert r.status_code == 400 and "invalid config" in r.json()["detail"]
+
+
+def test_an_amount_too_small_to_trade_is_denied(client):
+    r = client.post("/api/policy/evaluate",
+                    json={"symbol": "TOKEN", "side": "BUY", "notional": 1e-320, "price": 1e300})
+    assert (r.status_code, r.json()["verdict"]["rule"]) == (200, "invalid_amount")
 
 
 def test_backtest_crash_trips_the_breaker_and_the_audit_chain_verifies(client):

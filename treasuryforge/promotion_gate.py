@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .types import unmeasured
+
 
 @dataclass(frozen=True)
 class PromotionCriteria:
@@ -71,6 +73,7 @@ def evaluate_promotion(s: StrategyStats,
                        crit: PromotionCriteria = DEFAULT) -> PromotionDecision:
     slip_ceiling = s.modeled_slippage * crit.max_slippage_ratio
     shadow_floor = s.shadow_pnl - crit.max_live_shadow_dev * s.shadow_pnl_std
+    unknown = unmeasured(**vars(s))              # an infinite figure would clear any bar below
     checks = (
         GateCheck("dsr", s.dsr >= crit.min_dsr,
                   f"{s.dsr:.2f} >= {crit.min_dsr:.2f}"),
@@ -86,5 +89,7 @@ def evaluate_promotion(s: StrategyStats,
                   f"{s.realized_slippage:.4f} <= {slip_ceiling:.4f} (modeled x{crit.max_slippage_ratio})"),
         GateCheck("live_vs_shadow", s.live_pnl >= shadow_floor,
                   f"live {s.live_pnl:+.4f} >= shadow_floor {shadow_floor:+.4f}"),
+        GateCheck("measured", not unknown,
+                  f"not a number: {', '.join(unknown)}" if unknown else "every figure is a number"),
     )
     return PromotionDecision(checks=checks)

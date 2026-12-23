@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from .types import Fill, Intent, MarketTick, Side
-from .wallet import SimWallet
+from .types import Fill, Intent, MarketTick, Side, shown
+from .wallet import ImpossibleFill, SimWallet
 
 
 class Executor(Protocol):
@@ -34,13 +34,17 @@ class SimExecutor:
         else:
             fill_price = tick.price * (1.0 - slip)
 
-        gross = intent.base_amount * fill_price
-        fee = gross * self.fee_rate
+        size = intent.size(fill_price)
+        if size is None or intent.symbol != tick.symbol:
+            raise ImpossibleFill(f"{intent.side.value} base={shown(intent.base_amount)} "
+                                 f"quote={shown(intent.quote_amount)} {shown(intent.symbol)} "
+                                 f"on a {shown(tick.symbol)} tick at {shown(tick.price)}")
+        fee = size.quote * self.fee_rate
 
         fill = Fill(
             symbol=intent.symbol,
             side=intent.side,
-            base_amount=intent.base_amount,
+            base_amount=size.base,
             price=round(fill_price, 6),
             fee=round(fee, 6),
             ts=tick.ts,
