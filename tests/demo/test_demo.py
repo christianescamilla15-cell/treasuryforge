@@ -96,14 +96,15 @@ def visit(tmp_path_factory):
     if browser.CHROME is None:
         assert not os.environ.get("CI"), "CI needs Chrome: without it nobody compares the page with the engine"
         pytest.skip("without Chrome there is no way to see the demo")
-    return lambda query, *calls, folder=DEMO: browser.visit(
-        folder, query, [f"{VISITOR}\n{call}" for call in calls], tmp_path_factory.mktemp("chrome"))
+    return lambda *visits, folder=DEMO: browser.visit(
+        folder, [(query, f"{VISITOR}\n{call}") for query, call in visits], tmp_path_factory.mktemp("chrome"))
 
 
 @pytest.fixture(scope="module", params=["es", "en"])
 def page(request, visit) -> list[dict]:
     """Three restarts with the button, and then a reload."""
-    pages, errors = visit(f"?lang={request.param}", "visitDemo(3)", "visitDemo(0)")
+    query = f"?lang={request.param}"
+    pages, errors = visit((query, "visitDemo(3)"), (query, "visitDemo(0)"))
     assert errors == [] and {p["language"] for p in pages} == {request.param}
     return pages
 
@@ -127,7 +128,7 @@ def test_the_market_of_the_demo_is_the_simulators():
 
 def test_the_page_decides_the_same_as_the_engine(visit, play):
     histories = _histories(CRASH, 60, seed=1) + _histories(CHOPPY, 40, seed=2)
-    (_, in_the_page), errors = visit("", "0", f"playInThePage({json.dumps(histories)})")
+    (in_the_page,), errors = visit(("", f"playInThePage({json.dumps(histories)})"))
     assert errors == [] and len(in_the_page) == len(histories)
     forgot, outcomes = 0, set()
     for history, copies in zip(histories, in_the_page, strict=True):
@@ -185,12 +186,37 @@ def test_the_page_says_the_same_in_both_languages(page):
     assert all(text == page[0]["texts"][page[0]["language"]][key] for key, text in page[0]["translated"])
 
 
+def test_changing_language_keeps_the_run_and_is_not_a_restart(visit):
+    (es, en), errors = visit(("?lang=es", "visitDemo(2)"), ("?lang=en", "visitDemo(0)"))
+    left, found = es["stops"][-1], en["stops"][0]
+    assert errors == [] and (es["language"], en["language"]) == ("es", "en")
+    assert found["history"] == left["history"] and len(left["history"]["restarts"]) == 2
+    assert [copy[:3] for copy in found["copies"]] == [copy[:3] for copy in left["copies"]]
+
+
+def test_when_the_market_ends_there_is_nothing_left_to_restart(visit, play):
+    (played, reloaded), errors = visit(("?lang=en", "visitDemo(99)"), ("?lang=en", "visitDemo(0)"))
+    start, *_, end = played["stops"]
+    forgetful, wax = (f"${copy['cash']:,.0f}" for copy in play(end["history"]))
+    assert errors == [] and end["history"]["until"] == len(CRASH) - 1
+    assert end["status"] == played["texts"]["en"]["status_end"].format(
+        n=len(end["history"]["restarts"]), price=f"${CRASH[-1]:,.2f}", forgetful=forgetful, wax=wax)
+    assert (start["offers"], end["offers"]) == (["restart", "reload"], ["again"])
+    assert reloaded["stops"] == [end]
+
+
 def test_a_language_that_does_not_exist_does_not_leave_the_page_blank(visit):
-    (page,), errors = visit("?lang=constructor", "visitDemo(0)")
+    (page,), errors = visit(("?lang=constructor", "visitDemo(0)"))
     assert errors == [] and page["language"] in ("es", "en") and "play" in page["sections"]
 
 
-def test_without_its_market_the_page_says_so(visit, tmp_path):
+@pytest.mark.parametrize("stalled", [False, True])
+def test_without_its_market_the_page_says_so(visit, tmp_path, stalled):
     folder = shutil.copytree(DEMO, tmp_path / "demo", ignore=shutil.ignore_patterns("market.json"))
-    (page,), errors = visit("?lang=en", "visitDemo(0)", folder=folder)
+    if stalled:
+        os.mkfifo(folder / "market.json")                 # whoever asks for it waits forever
+        app = (folder / "app.mjs").read_text(encoding="utf-8")
+        assert "PATIENCE = 10_000" in app
+        (folder / "app.mjs").write_text(app.replace("PATIENCE = 10_000", "PATIENCE = 200"), encoding="utf-8")
+    (page,), errors = visit(("?lang=en", "visitDemo(0)"), folder=folder)
     assert page["sections"] == ["failed", "why"] and errors

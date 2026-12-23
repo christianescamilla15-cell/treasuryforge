@@ -86,19 +86,20 @@ def _chrome(profile: Path) -> Iterator[tuple[Callable[..., dict], list[dict]]]:
         chrome.communicate()
 
 
-def visit(folder: Path, query: str, scripts: list[str], profile: Path) -> tuple[list, list[str]]:
-    """Opens the page and evaluates each script in it, reloading in between.
+def visit(folder: Path, visits: list[tuple[str, str]], profile: Path) -> tuple[list, list[str]]:
+    """In one tab, opens the page with each query and evaluates its script. The same query again is a reload.
 
-    Returns what each one answered and the errors left in the console."""
+    Returns what each script answered and the errors left in the console."""
     with _serve(folder) as root, _chrome(profile) as (ask, said):
         for domain in ("Page", "Runtime", "Log"):
             ask(f"{domain}.enable")
-        answers = []
-        for script in scripts:
-            if answers:
+        answers, at = [], None
+        for query, script in visits:
+            if query == at:
                 ask("Page.reload", until="Page.loadEventFired")
             else:
                 ask("Page.navigate", until="Page.loadEventFired", url=root + query)
+            at = query
             seen = ask("Runtime.evaluate", expression=script, awaitPromise=True, returnByValue=True)
             assert "exceptionDetails" not in seen, seen["exceptionDetails"]
             answers.append(seen["result"]["value"])

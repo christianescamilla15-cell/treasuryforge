@@ -8,6 +8,7 @@ const LINES = 8;            // how much of the log is on the page
 const TOP = 10500;          // the chart's ceiling, in dollars
 const NARROWEST = 60;       // prices across the chart before it starts to squeeze
 const ROOM = 1.3;           // how much wider than the data the chart is: the seal goes there
+const PATIENCE = 10_000;    // ms to wait for the market before saying it isn't coming
 
 const asked = new URLSearchParams(location.search).get('lang');
 const language = Object.hasOwn(TEXTS, asked) ? asked : navigator.language.startsWith('es') ? 'es' : 'en';
@@ -34,7 +35,7 @@ function translate() {
 }
 
 translate();
-const market = await fetch('market.json').then((answer) => answer.json()).catch((error) => {
+const market = await fetch('market.json', { signal: AbortSignal.timeout?.(PATIENCE) }).then((answer) => answer.json()).catch((error) => {
   $('#failed').hidden = false;
   throw error;
 });
@@ -96,7 +97,7 @@ function report(running) {
   if ($('#status').textContent !== text) $('#status').textContent = text;       // a screen reader hears it once
   $('#again').hidden = n === 0;
   if (race.over && document.activeElement === $('#restart')) $('#again').focus({ preventScroll: true });
-  $('#restart').hidden = race.over;
+  $('#restart').hidden = $('#reload').hidden = race.over;
 }
 
 // -------------------------------------------------------------------------------------------------------- the clock
@@ -112,6 +113,11 @@ function run() {
     step();
     seen += 1;
   } while (instantly.matches && !settled());
+  go();
+}
+
+/** Shows where things stand and, if the forgetful one hasn't braked again, keeps the market moving. */
+function go() {
   show();
   if (!settled()) clock = setTimeout(run, PACE);
 }
@@ -135,22 +141,21 @@ function restart() {
 function begin(restarts = [], until = 0) {
   race = new Race(market);
   past = { forgetful: [], wax: [] };
-  seen = 0;
   do {
     step();
     if (restarts.includes(race.ts)) race.restart();
-  } while (race.ts < until || (restarts.length === 0 && !race.wax.policy.tripped));
-  seen = race.ts;
+  } while (!race.over && (race.ts < until || (restarts.length === 0 && !race.wax.policy.tripped)));
+  seen = race.ts - (restarts.at(-1) ?? 0);
 }
 
-// ----------------------------------------------------------------------------------- reloading the page is a restart
+// ------------------------------------------------------------- reloading the page is a restart; changing language isn't
 
 const wasReloaded = performance.getEntriesByType('navigation')[0]?.type === 'reload';
 
 function save() {
   try {
     sessionStorage.setItem('wax', JSON.stringify({ restarts: race.restarts, until: race.ts }));
-  } catch { /* with storage blocked, a reload simply starts over */ }
+  } catch { /* with storage blocked, the page simply starts over */ }
 }
 
 function saved() {
@@ -164,11 +169,13 @@ function saved() {
 // ---------------------------------------------------------------------------------------------------------- the log
 
 let shown;                  // the log on the page, with its seals
+let checks = 0;
 
 async function showLog() {
-  const log = [...race.wax.log];
+  const { log: live } = race.wax;
+  const log = [...live];
   const seals = await sealAll(log);
-  if (log.length !== race.wax.log.length) return;       // the market moved meanwhile; its next stop shows the new log
+  if (live !== race.wax.log || log.length !== live.length) return;     // the market moved on; its next stop shows the new log
   shown = { log, seals };
   const from = Math.max(0, log.length - LINES);
   $('#lines').replaceChildren(...log.slice(from).map((record, i) => {
@@ -188,10 +195,13 @@ async function showLog() {
 }
 
 async function check() {
+  checks += 1;
+  const mine = checks;
   const { log, seals } = shown;
   const typed = log.map((record) => ({ ...record }));
   for (const row of $('#lines').children) typed[row.dataset.line].price = Number($('input', row).value);
   const broken = await firstBroken(typed, seals);
+  if (mine !== checks) return;                          // the visitor typed again: that one answers
   for (const row of $('#lines').children) {
     row.className = broken === -1 || row.dataset.line < broken ? '' : Number(row.dataset.line) === broken ? 'broken' : 'doubted';
   }
@@ -209,7 +219,7 @@ $('#again').addEventListener('click', () => {
 });
 
 for (const section of document.querySelectorAll('.play, .log')) section.hidden = false;
-const before = wasReloaded && saved();
+const before = saved();
 begin(before?.restarts, before?.until);
-if (before && !race.over) restart();
-else show();
+if (before && wasReloaded && !race.over) restart();
+else go();
