@@ -18,6 +18,7 @@ The simulation runner's WAL is killed with a real SIGKILL in test_wal_replay.py.
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import os
 import tempfile
@@ -118,10 +119,8 @@ def _incarnation(api_exec, directory: str, batch, crash: _Crash, *, recover: boo
 def _run_until_done(directory: str, batch, crashes: list[_Crash], *, recover: bool = True):
     api, ex = _exchange()
     for crash in crashes:                       # each crash kills one incarnation part-way
-        try:
+        with contextlib.suppress(_Killed):      # dying here is the point of the test
             _incarnation(ex, directory, batch, crash, recover=recover)
-        except _Killed:
-            pass
     final = _incarnation(ex, directory, batch, _Crash(), recover=recover)
     return api, final
 
@@ -160,10 +159,8 @@ def test_resubmit_after_a_crash_right_after_the_post_does_not_place_twice(tmp_pa
 
 def test_a_placing_record_read_back_from_disk_is_unknown_until_reconciled(tmp_path):
     _api, ex = _exchange()
-    try:
+    with pytest.raises(_Killed):
         _incarnation(ex, str(tmp_path), BATCH[:1], _Crash(kill_at=4), recover=False)
-    except _Killed:
-        pass
     reborn = IdempotentOrderManager(ex, Journal(str(tmp_path)))
     rec = reborn._orders["lote:BTC:1"]
     assert (rec.state, rec.reason) == (OrderState.UNKNOWN, "recovered mid-flight")

@@ -14,7 +14,8 @@ import urllib.request
 from pathlib import Path
 
 import _bar_cache
-from _bar_cache import Bar
+
+Bar = _bar_cache.Bar
 
 CACHE = Path("data/coinbase")
 API = "https://api.exchange.coinbase.com"
