@@ -2,11 +2,24 @@
 
 from __future__ import annotations
 
+from collections import deque
 from unittest.mock import MagicMock, patch
 
-from scripts.run_autonomous import _gate_open, _interval_sharpe, _maybe_execute, _trial_sharpes
+from scripts import preflight_arm
+from scripts.run_autonomous import (
+    _build_policy,
+    _gate_open,
+    _interval_sharpe,
+    _maybe_execute,
+    _trial_sharpes,
+    build_parser,
+)
+from treasuryforge import policy_state
+from treasuryforge.exchanges.bitso.executor import OrderHandle
 from treasuryforge.journal import Journal
+from treasuryforge.orders import IdempotentOrderManager, OrderState, Outcome
 from treasuryforge.policy import PolicyConfig, PolicyEngine
+from treasuryforge.types import Fill
 
 
 def test_interval_sharpe_handles_degenerate_inputs():
@@ -132,18 +145,17 @@ def test_maybe_execute_policy_denies_oversized_enter():
         assert "policy dispose" in printed and "DENY:notional" in printed
 
 
-def test_maybe_execute_policy_allows_and_registers_fill():
+def test_maybe_execute_policy_allows_and_registers_fill(tmp_path):
     # tier 0.55 of $20 = $11 notional, within the $15 cap -> ALLOW, submit, and record the fill.
+    # The manager answers with the REAL OrderState (the old test faked state.value = "FILLED",
+    # which the real enum never is — "filled" — and hid that live fills were never counted).
     policy = _policy(max_notional=15.0)
+    pj = Journal(str(tmp_path / "policy_live"))
     live = {"info": MagicMock(), "master": "0xm", "exchange": MagicMock(),
-            "two_phase": MagicMock(), "mgr": MagicMock(),
-            "policy": policy, "policy_journal": MagicMock(spec=Journal)}
+            "two_phase": MagicMock(), "mgr": MagicMock(), "policy": policy, "policy_journal": pj}
     live["info"].available_collateral.return_value = 20.0
-    out = MagicMock()
-    out.state.value = "FILLED"
-    out.reason = "ok"
     mgr_instance = MagicMock()
-    mgr_instance.submit.return_value = out
+    mgr_instance.submit.return_value = Outcome("auto:BTC:1", OrderState.FILLED, reason="")
     live["mgr"].return_value = mgr_instance
     journal = MagicMock(spec=Journal)
 
@@ -151,7 +163,8 @@ def test_maybe_execute_policy_allows_and_registers_fill():
         _maybe_execute(live, "BTC", "ENTER", journal, tier=0.55, price=100.0)
         mgr_instance.submit.assert_called_once()
         assert len(policy._recent_ts) == 1                    # register_fill counted it
-        live["policy_journal"].append_event.assert_called_once()  # latched state persisted
+    # persisted twice: when the anchor was fixed, and after the fill
+    assert [e["state"]["recent_ts"] == [] for e in pj.read_ledger()] == [True, False]
 
 
 def test_maybe_execute_alerts_on_gate_cross_once():
@@ -181,3 +194,89 @@ def test_notify_swallows_send_errors(monkeypatch):
 
     monkeypatch.setattr(tr, "send", boom)
     ra._notify("x")                                          # must NOT raise -- trading is sacred
+
+
+class _FillingTwoPhase:
+    """Two-phase executor that lands and fills every order (the exchange side of the rail)."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        pass
+
+    def place_order(self, intent, origin_id):
+        return OrderHandle(origin_id=origin_id, oid="oid-1", book="BTC", side=intent.side)
+
+    def reconcile(self, handle, symbol):
+        return Fill(symbol, handle.side, 0.11, 100.0, 0.0, 1, fee_currency="quote")
+
+
+def _live(tmp_path, policy, collateral):
+    info = MagicMock()
+    info.available_collateral.return_value = collateral
+    return {"info": info, "master": "0xm", "exchange": MagicMock(), "two_phase": _FillingTwoPhase,
+            "mgr": lambda ex, _journal: IdempotentOrderManager(ex, Journal(str(tmp_path / "hl_live"))),
+            "policy": policy, "policy_journal": Journal(str(tmp_path / policy_state.LIVE_DIR))}
+
+
+def test_a_real_live_fill_counts_against_the_rate_limit(tmp_path):
+    # defect 2026-11-24: `out.state.value in ("FILLED", "OPEN")` never matched the real enum, so
+    # live fills never reached register_fill: rate limit and spend budget were inert in the loop.
+    policy = PolicyEngine(PolicyConfig(allowed_symbols=frozenset({"BTC"}), max_notional_per_tx=50.0,
+                                       max_tx_per_window=1, window_steps=3600, max_drawdown_pct=0.10,
+                                       min_notional_per_tx=10.0, max_notional_per_window=100.0))
+    live = _live(tmp_path, policy, collateral=20.0)
+    with patch("scripts.run_autonomous._gate_open", return_value=True), patch("builtins.print") as out:
+        _maybe_execute(live, "BTC", "ENTER", MagicMock(spec=Journal), tier=0.55, price=100.0)
+        _maybe_execute(live, "BTC", "ENTER", MagicMock(spec=Journal), tier=0.55, price=100.0)
+    assert len(policy._recent_ts) == 1
+    printed = "".join(c.args[0] for c in out.call_args_list)
+    assert "DENY:rate_limit" in printed                      # the 2nd entry is blocked by rule 6
+
+
+def test_a_breaker_tripped_live_survives_a_restart_and_blocks_arming(tmp_path):
+    # defect 2026-11-24: the loop persisted the policy only after a fill, so a breaker latched by a
+    # denial (and the drawdown anchor) died with the process; Restart=always then traded again.
+    cfg = _policy(max_notional=50.0).config
+    first = PolicyEngine(cfg)
+    with patch("scripts.run_autonomous._gate_open", return_value=True), patch("builtins.print"):
+        _maybe_execute(_live(tmp_path, first, 100.0), "BTC", "ENTER", MagicMock(spec=Journal),
+                       tier=0.11, price=100.0)                # anchors at 100 (and fills $11)
+        _maybe_execute(_live(tmp_path, first, 85.0), "BTC", "ENTER", MagicMock(spec=Journal),
+                       tier=0.15, price=100.0)                # 85 < 90 floor -> trips, no order
+    assert first.tripped
+    # --- restart: a new process rebuilds the policy from disk ---
+    info = MagicMock()
+    info.available_collateral.return_value = 100.0           # collateral recovered meanwhile
+    args = MagicMock(max_notional_pct=0.5, max_tx=5, policy_window=3600, max_dd=0.10, max_spend_pct=1.0)
+    revived, _ = _build_policy(info, "0xm", ["BTC"], args, state_dir=str(tmp_path))
+    assert revived.tripped
+    assert policy_state.latest(Journal(str(tmp_path / policy_state.LIVE_DIR)))["starting_equity"] == 100.0
+    assert preflight_arm._check_latch(str(tmp_path)) is False
+
+
+def test_a_stale_bar_is_refused_by_rule_3_in_the_armed_loop(tmp_path):
+    # defect 2026-11-24: the live unit's comment said staleness "stays live", but the loop never
+    # set max_staleness_ns nor passed a data age, so rule 3 was inert. Now the bar's age counts.
+    info = MagicMock()
+    info.available_collateral.return_value = 20.0
+    args = build_parser().parse_args(["--arm", "--allow-high-limits", "--tier", "0.55"])
+    policy, _ = _build_policy(info, "0xm", ["BTC"], args, state_dir=str(tmp_path))
+    assert policy.config.max_staleness_ns == 120 * 1_000_000_000
+    live = _live(tmp_path, policy, collateral=20.0)
+    with patch("scripts.run_autonomous._gate_open", return_value=True), patch("builtins.print") as out:
+        _maybe_execute(live, "BTC", "ENTER", MagicMock(spec=Journal), tier=0.55, price=100.0,
+                       data_age_ns=121 * 1_000_000_000)
+    assert "DENY:stale_data" in "".join(c.args[0] for c in out.call_args_list)
+    assert policy._recent_ts == deque()                        # nothing reached the book
+
+
+def test_the_armed_allowlist_is_the_reviewed_markets_unless_opted_in(tmp_path):
+    info = MagicMock()
+    info.available_collateral.return_value = 1000.0
+    scanned = ["BTC", "FRESHPUMP", "ETH"]
+    reviewed, _ = _build_policy(info, "0xm", scanned, build_parser().parse_args(["--arm"]),
+                                state_dir=str(tmp_path / "a"))
+    opted, _ = _build_policy(info, "0xm", scanned,
+                             build_parser().parse_args(["--arm", "--allow-new-markets"]),
+                             state_dir=str(tmp_path / "b"))
+    assert reviewed.config.allowed_symbols == {"BTC", "ETH"}
+    assert opted.config.allowed_symbols == set(scanned)

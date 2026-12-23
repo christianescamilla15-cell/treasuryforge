@@ -26,7 +26,7 @@ COMPONENTS=(
   "live_gap  | treasuryforge/risk/live_gap.py     | tests/risk/test_live_gap.py tests/risk/test_live_gap_mutation.py"
   "policy    | treasuryforge/policy.py            | tests/core/test_policy.py tests/core/test_policy_phase2.py tests/core/test_policy_stateful.py tests/core/test_policy_mutation.py"
   "ruin      | treasuryforge/risk/ruin.py         | tests/risk/test_risk_of_ruin.py tests/risk/test_ruin_mutation.py"
-  "orders    | treasuryforge/orders.py            | tests/core/test_orders_idempotency.py"
+  "orders    | treasuryforge/orders.py            | tests/core/test_orders_idempotency.py tests/core/test_orders_crash.py"
   "watchdog  | treasuryforge/watchdog.py          | tests/core/test_watchdog.py"
   "preflight | treasuryforge/preflight.py          | tests/core/test_preflight.py"
   "staleness | treasuryforge/staleness.py          | tests/core/test_staleness.py"
@@ -60,6 +60,8 @@ COMPONENTS=(
   "momentum_bt | treasuryforge/momentum_backtest.py | tests/core/test_momentum_backtest.py"
   "tsmom     | treasuryforge/signals/tsmom.py   | tests/core/test_tsmom_backtest.py"
   "tsmom_bt  | treasuryforge/tsmom_backtest.py  | tests/core/test_tsmom_backtest.py"
+  "control_totals | treasuryforge/control_totals.py | tests/core/test_cuadres.py"
+  "ledger_replay | treasuryforge/ledger_replay.py | tests/core/test_wal_replay.py"
 )
 
 # mutate <src> <tests...>: prints "killed not_killed mutants score" (score -1 = did not run).

@@ -26,6 +26,7 @@ State machine per origin_id:
   PLACING -> SUBMITTED -> FILLED            happy path
   PLACING -> REJECTED                       deterministic rejection (never landed)
   PLACING -> UNKNOWN  -> FILLED | OPEN      timeout/5xx -> resolved by reconcile
+  PLACING (read back after a crash) -> UNKNOWN   the POST may have landed -> reconcile first
   SUBMITTED | OPEN | UNKNOWN -> FILLED|OPEN  polled by reconcile
 FILLED and REJECTED are terminal; submit() on a terminal id replays the result.
 
@@ -127,6 +128,12 @@ class IdempotentOrderManager:
         state = self.journal.load_state()
         if state and "orders" in state:
             self._orders = {oid: OrderRecord.from_dict(r) for oid, r in state["orders"].items()}
+        for rec in self._orders.values():
+            # A PLACING read back from disk means the previous process died between journaling
+            # the intent and journaling the POST's outcome: the POST may have landed. It is
+            # UNKNOWN, so the next submit/recover reconciles BEFORE any re-place.
+            if rec.state is OrderState.PLACING:
+                rec.state, rec.reason = OrderState.UNKNOWN, "recovered mid-flight"
 
     # -- persistence ------------------------------------------------------
     def _persist(self, rec: OrderRecord, event: str) -> None:

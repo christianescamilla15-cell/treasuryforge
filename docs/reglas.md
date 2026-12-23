@@ -3,10 +3,11 @@
 Ésta es la compuerta real del proyecto (más que el % de cobertura): cada regla del dominio tiene al menos una
 prueba que falla si la regla se rompe. Formato `archivo::prueba`. Las pruebas parametrizadas cuentan una vez por
 caso. Las marcadas **(nueva)** se agregaron en la revisión del 2026-11-19; las **(nueva 24-nov)**, al pasar a
-mutmut 3.
+mutmut 3. Las secciones 9 a 14 son de la ronda de aportes (invariantes entre corridas y tras caídas, cuadres,
+oráculo por regla, banderas y caché).
 
 Además de estas pruebas, la puerta de mutación (`scripts/mutation.sh` con mutmut 3, ≥ 85 % por componente,
-42 componentes) comprueba que las pruebas de cada módulo matan las mutaciones de su código.
+44 componentes) comprueba que las pruebas de cada módulo matan las mutaciones de su código.
 
 ## 1. Motor de políticas (`treasuryforge/policy.py`) — las 8 reglas duras
 
@@ -15,7 +16,7 @@ Además de estas pruebas, la puerta de mutación (`scripts/mutation.sh` con mutm
 | — | Las 8 reglas se evalúan en el orden documentado; la primera violada nombra la negación | `tests/core/test_reglas_precedencia.py::test_the_8_rules_fire_in_their_documented_order` **(nueva)** · `tests/core/test_reglas_precedencia.py::test_each_rule_alone_denies_with_its_own_name` (8 casos) **(nueva)** |
 | — | Toda negación empieza con `DENY:<regla>`; lo permitido es exactamente `ALLOW` | `tests/core/test_policy_mutation.py::test_every_denial_reason_starts_with_DENY_and_names_the_rule` · `tests/core/test_policy_mutation.py::test_allow_reason_is_exactly_ALLOW` |
 | 1 | Interruptor de paro: niega todo | `tests/core/test_policy.py::test_kill_switch_denies_everything` |
-| 2 | Freno por drawdown: se dispara bajo el piso y **se queda disparado** (transición inválida: disparado → libre) | `tests/core/test_policy.py::test_circuit_breaker_trips_and_stays_tripped` · `tests/core/test_policy_mutation.py::test_breaker_at_exactly_the_floor_does_not_trip` · `tests/core/test_policy_stateful.py::TestPolicyMachine` (invariante `breaker_is_latched`) · `tests/core/test_end_to_end.py::test_crash_trips_breaker_and_halts_trading` |
+| 2 | Freno por drawdown: se dispara bajo el piso y **se queda disparado** (transición inválida: disparado → libre) | `tests/core/test_policy.py::test_circuit_breaker_trips_and_stays_tripped` · `tests/core/test_policy_mutation.py::test_breaker_at_exactly_the_floor_does_not_trip` · `tests/core/test_policy_stateful.py::test_policy_machine` (invariante `breaker_is_latched`) · `tests/core/test_end_to_end.py::test_crash_trips_breaker_and_halts_trading` |
 | 3 | Datos viejos: niega si la edad supera el presupuesto; inerte sin presupuesto o sin edad | `tests/core/test_policy_phase2.py::test_staleness_denies_old_data` · `tests/core/test_policy_phase2.py::test_staleness_allows_fresh_data` · `tests/core/test_policy_phase2.py::test_staleness_inert_without_age_or_budget` · `tests/core/test_policy_mutation.py::test_staleness_exactly_at_budget_is_allowed` |
 | 4 | Lista de símbolos permitidos | `tests/core/test_policy.py::test_symbol_allowlist` |
 | 5 | Tope por operación (y piso mínimo del exchange) | `tests/core/test_policy.py::test_per_tx_notional_cap` · `tests/core/test_policy_mutation.py::test_notional_exactly_at_cap_is_allowed` · `tests/core/test_policy_phase2.py::test_min_notional_floor_rejects_dust` · `tests/core/test_policy_phase2.py::test_min_notional_floor_allows_at_or_above` · `tests/core/test_policy_mutation.py::test_min_notional_epsilon_boundary_is_exact` |
@@ -24,7 +25,8 @@ Además de estas pruebas, la puerta de mutación (`scripts/mutation.sh` con mutm
 | 8 | Solvencia: la compra paga comisión; la venta no excede lo que se tiene | `tests/core/test_policy.py::test_solvency_buy_needs_quote` · `tests/core/test_policy.py::test_solvency_sell_needs_base` · `tests/core/test_policy_mutation.py::test_solvency_buy_cost_includes_fee_multiplicatively` · `tests/core/test_policy_mutation.py::test_solvency_sell_exactly_at_holdings_is_allowed` |
 | — | La configuración es inmutable (el agente no cambia sus límites) | `tests/core/test_policy_phase2.py::test_config_is_immutable` |
 | — | Sólo lo ejecutado consume tasa y presupuesto; lo negado no | `tests/core/test_policy_phase2.py::test_spend_budget_only_debits_on_fills_not_denials` · `tests/core/test_reglas_precedencia.py::test_denied_intents_never_consume_the_rate_limit` **(nueva)** |
-| — | Lo permitido nunca rompe tope, freno ni solvencia sobre historias arbitrarias | `tests/core/test_policy_stateful.py::TestPolicyMachine` (Hypothesis, 200 historias × 40 pasos) |
+| — | Lo permitido nunca rompe tope, freno ni solvencia sobre historias arbitrarias | `tests/core/test_policy_stateful.py::test_policy_machine` (Hypothesis, 200 historias × 40 pasos) |
+| — | Cada regla coincide con el oráculo escrito a mano (sección 11) | `tests/core/test_oraculo_politica.py::test_the_engine_matches_the_hand_written_oracle_rule_by_rule` |
 
 ## 2. Estado a prueba de caídas y auditoría (`journal.py`, `audit.py`)
 
@@ -67,7 +69,7 @@ Además de estas pruebas, la puerta de mutación (`scripts/mutation.sh` con mutm
 
 | Regla | Pruebas |
 |---|---|
-| La billetera nunca queda negativa | `tests/core/test_wallet_executor.py::test_wallet_refuses_to_go_negative` · `tests/core/test_end_to_end.py::test_balances_never_go_negative_over_a_full_run` · `tests/core/test_policy_stateful.py::TestPolicyMachine` (invariante `balances_never_negative`) |
+| La billetera nunca queda negativa | `tests/core/test_wallet_executor.py::test_wallet_refuses_to_go_negative` · `tests/core/test_end_to_end.py::test_balances_never_go_negative_over_a_full_run` · `tests/core/test_policy_stateful.py::test_policy_machine` (invariante `balances_never_negative`) |
 | Conservación: el sistema sólo pierde fricción, nunca crea valor | `tests/core/test_end_to_end.py::test_no_value_created_conservation` · `tests/core/test_wallet_executor.py::test_round_trip_only_loses_fees_and_slippage` |
 | Determinismo: misma semilla, mismo resultado bit a bit | `tests/core/test_end_to_end.py::test_run_is_deterministic` |
 
@@ -97,3 +99,98 @@ Además de estas pruebas, la puerta de mutación (`scripts/mutation.sh` con mutm
 | Las negaciones vienen del motor real y nombran la regla | `api/tests/test_api.py::test_evaluate_allows_a_normal_trade` · `api/tests/test_api.py::test_evaluate_denials_name_the_rule` (4 casos) |
 | Entrada inválida no llega al motor (422) y una configuración inválida responde 400 | `api/tests/test_api.py::test_evaluate_rejects_invalid_input` · `api/tests/test_api.py::test_evaluate_rejects_a_malformed_config` · `api/tests/test_api.py::test_backtest_rejects_out_of_range_ticks` |
 | El escenario de caída dispara el freno y la cadena de auditoría verifica | `api/tests/test_api.py::test_backtest_crash_trips_the_breaker_and_the_audit_chain_verifies` · `api/tests/test_api.py::test_audit_sample_is_a_verified_chain_and_clamps_n` |
+
+## 9. Invariantes entre corridas y tras caídas
+
+El WAL del Runner lleva `genesis` (estado al arrancar), `anchor` (ancla del drawdown), `fill` (con símbolo,
+moneda de la comisión y nocional) y `trip` (freno), cada evento con `seq`; el checkpoint guarda `wal_seq`.
+`ledger_replay.verify` comprueba los dos primeros invariantes **al final de cada corrida** (`report.discrepancies`).
+
+| Invariante | Pruebas |
+|---|---|
+| El checkpoint nunca va adelante del WAL y dice qué evento ya incluye | `tests/core/test_journal_wal.py::test_checkpoint_records_the_last_wal_event_it_includes` · `tests/core/test_wal_replay.py::test_a_checkpoint_ahead_of_its_wal_is_reported` |
+| Reproducir el WAL desde cero da el estado del checkpoint (dinero bit a bit; decisiones futuras en forma canónica) | `tests/core/test_wal_replay.py::test_replaying_the_wal_from_scratch_gives_exactly_the_checkpoint` · `tests/core/test_wal_replay.py::test_the_wal_alone_reproduces_the_live_wallet_and_every_future_decision` · `tests/core/test_wal_replay.py::test_property_replay_equals_recovery_for_arbitrary_runs` (Hypothesis) |
+| Recuperar = checkpoint + la cola del WAL que le falta | `tests/core/test_wal_replay.py::test_recovery_applies_only_the_wal_tail_the_checkpoint_lacks` · `tests/core/test_wal_replay.py::test_events_of_other_kinds_are_ignored_by_the_replay` · `tests/core/test_wal_replay.py::test_an_event_before_any_genesis_cannot_be_replayed` |
+| Control negativo: un llenado borrado o alterado en el WAL se reporta | `tests/core/test_wal_replay.py::test_a_fill_missing_from_the_wal_is_reported` · `tests/core/test_wal_replay.py::test_an_altered_fill_price_is_reported` |
+| Un SIGKILL real en cada escritura durable (WAL, checkpoint, auditoría; antes y a media escritura) recupera exacto y conserva el freno | `tests/core/test_wal_replay.py::test_a_sigkill_at_every_durable_write_recovers_exactly_and_keeps_the_breaker` |
+| Una línea rota por una caída no se come el evento siguiente | `tests/core/test_journal_wal.py::test_first_event_after_a_torn_write_is_not_lost` · `tests/core/test_journal_wal.py::test_reopen_cuts_the_torn_tail_and_keeps_every_complete_line` · `tests/core/test_journal_wal.py::test_a_torn_first_line_leaves_an_empty_ledger` · `tests/core/test_journal_wal.py::test_a_torn_tail_longer_than_one_scan_chunk_is_cut_to_the_last_newline` |
+| `seq` es monótono y sigue al reabrir (también sobre un WAL de una versión anterior) | `tests/core/test_journal_wal.py::test_seq_is_monotonic_and_continues_across_reopen` · `tests/core/test_journal_wal.py::test_ledger_without_seq_from_an_older_version_starts_at_one` |
+| Una intención aprobada nunca se pierde ni se ejecuta dos veces, muera el proceso en el paso que sea (con y sin `recover()`, también muriendo durante la recuperación) | `tests/core/test_orders_crash.py::test_a_crash_at_every_step_never_loses_nor_duplicates_an_approved_intent` (2 casos × 42 puntos) · `tests/core/test_orders_crash.py::test_property_exactly_once_under_repeated_crashes` (Hypothesis) · `tests/core/test_orders_crash.py::test_an_approved_intent_whose_post_never_left_is_placed_once_after_restart` |
+| Reprocesar el mismo lote es idempotente: ninguna orden nueva llega al exchange | `tests/core/test_orders_crash.py::test_reprocessing_the_same_batch_is_idempotent` · `tests/core/test_orders_crash.py::test_property_exactly_once_under_repeated_crashes` |
+| El freno no se des-dispara solo: ni dentro de la corrida, ni al reiniciar, ni en el lazo en vivo | `tests/core/test_policy_stateful.py::test_policy_machine` (regla `restart`; 56 de 201 historias disparan el freno) · `tests/core/test_wal_replay.py::test_a_sigkill_at_every_durable_write_recovers_exactly_and_keeps_the_breaker` · `tests/core/test_run_autonomous.py::test_a_breaker_tripped_live_survives_a_restart_and_blocks_arming` |
+| En vivo, lo que llega al libro cuenta para la tasa y el gasto, una sola vez por origen | `tests/core/test_live.py::test_a_live_fill_counts_against_the_rate_limit` · `tests/core/test_live.py::test_a_live_fill_spends_its_filled_notional_from_the_budget` · `tests/core/test_live.py::test_a_resting_order_is_charged_at_its_intent_notional` · `tests/core/test_live.py::test_a_replayed_tick_is_charged_once` · `tests/core/test_live.py::test_a_denied_or_rejected_step_charges_nothing` · `tests/core/test_run_autonomous.py::test_a_real_live_fill_counts_against_the_rate_limit` |
+
+## 10. Cifras de control y cuadres internos (`control_totals.py`)
+
+Se calculan en `Decimal` y se verifican **en cada corrida** (`Runner.run` → `report.controls` y
+`report.discrepancies`; el resumen imprime «cuadres: OK»). Tolerancia: el polvo de 1e-9 que la cartera ya
+redondea a cero, o 1e-12 relativo al saldo; cualquier error económico la excede por órdenes de magnitud.
+
+| Cuadre / cifra | Pruebas |
+|---|---|
+| Por orden: lo que movió la cartera = nocional a precio de referencia + deslizamiento adverso + comisión (en quote o en base) | `tests/core/test_cuadres.py::test_buy_breaks_down_into_reference_notional_slippage_and_quote_fee` · `tests/core/test_cuadres.py::test_sell_breaks_down_into_reference_notional_minus_slippage_and_fee` · `tests/core/test_cuadres.py::test_a_buy_fee_charged_in_base_reduces_the_base_received_not_the_quote` · `tests/core/test_cuadres.py::test_every_simulated_order_adds_up_in_decimal` (Hypothesis) |
+| El deslizamiento nunca es a favor (salvo el redondeo de 6 decimales del precio) | `tests/core/test_cuadres.py::test_slippage_within_the_price_quantum_is_not_called_favorable` |
+| Una comisión cobrada en base sale de base también en una venta | `tests/core/test_cuadres.py::test_a_sell_fee_charged_in_base_is_debited_from_base_not_vanished` |
+| Por corrida: por activo, suma de los llenados = saldo final − inicial, y nada negativo (también con saltos y caídas) | `tests/core/test_cuadres.py::test_runs_through_jumps_and_crashes_add_up` (12 semillas) · `tests/core/test_cuadres.py::test_the_balance_tolerance_is_the_wallets_own_dust_floor` |
+| Los llenados del gestor de órdenes cuadran con los saldos del exchange, aun con el lote interrumpido | `tests/core/test_orders_crash.py::test_fills_of_a_crashed_batch_reconcile_with_the_exchange_balances` |
+| Cifras de control: compras, ventas, base comprada y vendida, quote gastado y recibido, comisiones en quote y en base, deslizamiento | `tests/core/test_cuadres.py::test_control_totals_of_a_known_book` · `tests/core/test_cuadres.py::test_an_empty_run_has_zero_control_totals_and_adds_up` |
+| Control negativo: comisión doble, comisión en la pata equivocada, deslizamiento a favor, llenado perdido, depósito sin registrar, moneda de comisión desconocida, comisión negativa | `tests/core/test_cuadres.py::test_a_defective_executor_is_caught_by_the_runs_own_cuadre` (3 casos) · `tests/core/test_cuadres.py::test_a_lost_fill_an_unbooked_deposit_and_a_negative_balance_are_reported` · `tests/core/test_cuadres.py::test_an_unknown_fee_currency_or_a_negative_fee_is_reported` |
+
+## 11. Oráculo por regla del motor de políticas (`tests/golden/politica_8_reglas.json`)
+
+33 decisiones esperadas escritas a mano (no corriendo el motor), con números exactos en binario en cada
+frontera. **Coincidencia medida por regla:** 1 → 3 de 3 · 2 → 4 de 4 · 3 → 4 de 4 · 4 → 3 de 3 · 5 → 6 de 6 ·
+6 → 4 de 4 · 7 → 4 de 4 · 8 → 5 de 5 (33 de 33). Control negativo: el motor real sin una regla baja de 100 %
+exactamente en esa regla y en ninguna otra.
+
+| Regla | Pruebas |
+|---|---|
+| Cada regla tiene en el oráculo al menos un caso que aprueba y uno que niega, con su motivo | `tests/core/test_oraculo_politica.py::test_the_oracle_covers_each_rule_with_an_allow_and_a_deny_at_its_boundary` |
+| El motor coincide con el oráculo regla por regla | `tests/core/test_oraculo_politica.py::test_the_engine_matches_the_hand_written_oracle_rule_by_rule` |
+| Un motor al que le falta una regla falla exactamente esa regla | `tests/core/test_oraculo_politica.py::test_an_engine_missing_one_rule_fails_exactly_that_rule` (8 casos) |
+
+## 12. Banderas: capacidad riesgosa ↔ bandera ↔ prueba
+
+Toda capacidad riesgosa va detrás de una bandera **apagada por omisión**. Los límites seguros son los valores
+por omisión del parser (`SAFE_LIMITS` en `scripts/run_autonomous.py`). El único perfil que arma es
+`deploy/treasuryforge-scalp.service` (decisión del dueño), y lo hace con cada bandera explícita.
+
+| Capacidad | Bandera (por omisión) | Pruebas |
+|---|---|---|
+| Operar con dinero real | `--arm` / `--send` (apagadas); `run_live` sin `TF_MODE` explícito → SAFE_HALTED | `tests/core/test_configuracion_segura.py::test_every_script_that_can_place_real_orders_needs_an_explicit_flag_off_by_default` · `tests/core/test_configuracion_segura.py::test_run_live_with_no_configuration_refuses_to_operate` · `tests/core/test_configuracion_segura.py::test_run_autonomous_defaults_are_paper_safe_limits_and_reviewed_markets` |
+| Límites altos (tier, topes por operación y por ventana, drawdown, tasa, ventana más corta, edad de datos) | `--allow-high-limits` (apagada): armado sin ella, se niega a arrancar | `tests/core/test_configuracion_segura.py::test_arming_beyond_a_safe_limit_needs_allow_high_limits` (11 casos) |
+| Mercados nuevos (fuera de BTC, ETH, SOL) | `--allow-new-markets` (apagada): armado sin ella, la regla 4 sólo permite los revisados | `tests/core/test_configuracion_segura.py::test_new_markets_need_allow_new_markets` · `tests/core/test_run_autonomous.py::test_the_armed_allowlist_is_the_reviewed_markets_unless_opted_in` |
+| Datos viejos en el lazo armado (regla 3) | `--max-data-age` = 120 s (subirlo es un límite alto) | `tests/core/test_run_autonomous.py::test_a_stale_bar_is_refused_by_rule_3_in_the_armed_loop` |
+| Ningún perfil de prueba o demo puede activar la operación real (CI, Docker, compose, Makefile, imagen de la API, unidades de papel, prueba de humo del VPS) | — | `tests/core/test_configuracion_segura.py::test_no_test_or_demo_profile_can_switch_real_operation_on` · `tests/core/test_configuracion_segura.py::test_the_vps_smoke_test_arms_only_against_the_emulator` · `tests/core/test_configuracion_segura.py::test_demo_code_cannot_import_anything_that_reaches_real_money` |
+| El perfil de pruebas no sale a la red (`tests/conftest.py`): un intento falla la prueba aunque el código lo atrape | — | `tests/core/test_configuracion_segura.py::test_the_test_profile_cannot_reach_an_exchange` |
+| La unidad en vivo opta explícitamente y pasa la negativa del propio script (un redespliegue no queda detenido) | — | `tests/core/test_configuracion_segura.py::test_the_live_unit_opts_in_explicitly_and_would_start` |
+| El preflight de armado ve el freno donde el lazo lo escribe | — | `tests/core/test_preflight_arm.py::test_latch_check_reads_where_the_live_loop_writes` · `tests/core/test_preflight_arm.py::test_arm_preflight_tripped_breaker` |
+
+## 13. Caché de velas (`scripts/_bar_cache.py`, `_gate.py`, `_coinbase.py`, `_klines.py`)
+
+En el paquete no hay caché de precios ni de decisiones (la instantánea del relevo ya pasa por una compuerta de
+frescura). Los scripts de investigación guardan velas; su llave incluye la huella del código que transforma.
+
+| Regla | Pruebas |
+|---|---|
+| La llave lleva mercado, ventana, día UTC de cierre y la huella del código de la transformación | `tests/core/test_cache_velas.py::test_the_key_names_market_window_day_and_code` · `tests/core/test_cache_velas.py::test_same_code_same_day_is_served_from_disk` (2 casos) |
+| Barras guardadas por una transformación anterior nunca se sirven | `tests/core/test_cache_velas.py::test_bars_cached_by_an_older_transform_are_never_served` (2 casos) |
+| Una ventana que termina otro día se vuelve a bajar | `tests/core/test_cache_velas.py::test_a_window_ending_on_another_day_is_refetched` (2 casos) |
+| Un fallo de red (o un mes aún no publicado) no se guarda como «sin datos» | `tests/core/test_cache_velas.py::test_a_network_blip_is_not_cached_as_no_data` (2 casos) · `tests/core/test_cache_velas.py::test_a_month_that_failed_to_download_is_retried_next_run` |
+| Cada exchange se lee en su orden documentado de campos | `tests/core/test_cache_velas.py::test_each_venue_row_maps_to_open_high_low_close` (2 casos) |
+
+## 14. Defectos reproducidos en esta ronda → prueba de regresión
+
+| Defecto | Prueba que lo reproduce |
+|---|---|
+| Tras morir justo después del POST, reenviar el mismo `origin_id` (lo que promete `hl_live_order.py --origin`) colocaba la orden dos veces | `tests/core/test_orders_crash.py::test_resubmit_after_a_crash_right_after_the_post_does_not_place_twice` · `tests/core/test_orders_crash.py::test_a_placing_record_read_back_from_disk_is_unknown_until_reconciled` |
+| El primer evento escrito después de una línea rota se perdía | `tests/core/test_journal_wal.py::test_first_event_after_a_torn_write_is_not_lost` |
+| La auditoría anunciaba el disparo del freno antes de persistirlo: un SIGKILL entre ambos dejaba el freno libre al recuperar | `tests/core/test_wal_replay.py::test_a_sigkill_at_every_durable_write_recovers_exactly_and_keeps_the_breaker` |
+| El lazo autónomo comparaba `state.value` con `"FILLED"`/`"OPEN"` (el enum dice `"filled"`/`"open"`): reglas 6 y 7 inertes en vivo; la prueba vieja lo escondía con un doble | `tests/core/test_run_autonomous.py::test_a_real_live_fill_counts_against_the_rate_limit` · `tests/core/test_run_autonomous.py::test_maybe_execute_policy_allows_and_registers_fill` |
+| El lazo autónomo no persistía el ancla ni el freno disparado por una negación: el reinicio los perdía | `tests/core/test_run_autonomous.py::test_a_breaker_tripped_live_survives_a_restart_and_blocks_arming` |
+| El preflight de armado leía el freno de un archivo y una llave que nadie escribe | `tests/core/test_preflight_arm.py::test_latch_check_reads_where_the_live_loop_writes` |
+| La regla 3 (datos viejos) era inerte en el lazo armado aunque la unidad decía lo contrario | `tests/core/test_run_autonomous.py::test_a_stale_bar_is_refused_by_rule_3_in_the_armed_loop` |
+| El supervisor en vivo nunca registraba en la política lo ejecutado | `tests/core/test_live.py::test_a_live_fill_counts_against_the_rate_limit` |
+| (latente) Una comisión de venta cobrada en base no salía de ninguna pata | `tests/core/test_cuadres.py::test_a_sell_fee_charged_in_base_is_debited_from_base_not_vanished` |
+| La llave del caché de velas no llevaba la huella del código ni el día, y un fallo de red quedaba como «sin datos» | `tests/core/test_cache_velas.py::test_bars_cached_by_an_older_transform_are_never_served` · `tests/core/test_cache_velas.py::test_a_network_blip_is_not_cached_as_no_data` |
+| El invariante «el freno no se des-dispara» de la máquina de estados nunca se ejercitaba (ninguna historia disparaba el freno) | `tests/core/test_policy_stateful.py::test_policy_machine` |

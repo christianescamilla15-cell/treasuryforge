@@ -21,7 +21,12 @@ LIQUID = ("BTC ETH SOL XRP DOGE ADA AVAX LINK SUI WLD WIF NEAR APT ARB INJ TIA S
 
 
 def download(coin: str, month: str) -> list[Bar]:
-    """Monthly 1m klines (o,h,l,c), cached locally. Empty list if the dump is missing."""
+    """Monthly 1m klines (o,h,l,c), cached locally. Empty list if the dump is missing.
+
+    The cache holds the RAW dump of a closed month (parsed on every read, so a parser change
+    applies to old files too). Only a successful download is written: a missing dump (the
+    current month is published later, a new listing) or a network blip used to be cached as an
+    empty file, i.e. "no data for that month", forever."""
     CACHE.mkdir(parents=True, exist_ok=True)
     cache = CACHE / f"{coin}USDT-1m-{month}.csv"
     if not cache.exists():
@@ -32,10 +37,9 @@ def download(coin: str, month: str) -> list[Bar]:
                     urllib.request.Request(url, headers={"User-Agent": "tf/0.1"}), timeout=60) as r:
                 z = zipfile.ZipFile(io.BytesIO(r.read()))
             cache.write_text(z.read(z.namelist()[0]).decode())
-        except Exception as e:                               # missing month / new listing
+        except Exception as e:                               # missing month / new listing / blip
             print(f"  ! {coin} {month}: {type(e).__name__}", file=sys.stderr)
-            cache.write_text("")
-            return []
+            return []                                        # not cached: retried next run
     rows: list[Bar] = []
     for row in csv.reader(io.StringIO(cache.read_text())):
         if not row or not row[1].replace(".", "").replace("-", "").isdigit():

@@ -2,21 +2,23 @@
 pairs) where 100x moves and rugs both live, unlike Binance's curated listings.
 
 Candle field order (Gate v4 spot): [ts, quote_vol, close, high, low, open, base_vol, closed].
-Cached locally. SURVIVORSHIP: the API lists only LIVE pairs, so fully-delisted rugs are
+Cached locally (see _bar_cache.py for the key). SURVIVORSHIP: the API lists only LIVE pairs, so fully-delisted rugs are
 absent -> any result here is OPTIMISTIC. Read-only research.
 """
 
 from __future__ import annotations
 
-import csv
 import json
 import sys
 import time
 import urllib.request
 from pathlib import Path
 
+import _bar_cache
+
+Bar = _bar_cache.Bar
+
 CACHE = Path("data/gate")
-Bar = tuple[float, float, float, float]   # open, high, low, close
 
 
 def _get(url: str):
@@ -41,23 +43,30 @@ def universe_by_volume() -> list[tuple[str, float]]:
     return out
 
 
-def klines_1h(coin: str, days: int) -> list[Bar]:
-    """`days` of 1h candles (o,h,l,c), paginated and cached. Empty list on failure."""
-    CACHE.mkdir(parents=True, exist_ok=True)
-    cache = CACHE / f"{coin}_USDT-1h-{days}d.csv"
-    if cache.exists():
-        rows = []
-        for r in csv.reader(cache.open()):
-            if r:
-                rows.append((float(r[0]), float(r[1]), float(r[2]), float(r[3])))
-        return rows
-    end = None
+def bars_from_candles(spans: list) -> list[Bar]:
+    """Gate v4 candles [ts, quote_vol, close, high, low, open, ...] -> (o, h, l, c), one per ts."""
+    bars: list[Bar] = []
+    seen = set()
+    for c in spans:
+        if c[0] in seen:
+            continue
+        seen.add(c[0])
+        bars.append((float(c[5]), float(c[3]), float(c[4]), float(c[2])))
+    return bars
+
+
+def klines_1h(coin: str, days: int, now: float | None = None) -> list[Bar]:
+    """`days` of 1h candles (o,h,l,c) ending now, paginated and cached. Empty list on failure."""
+    now = time.time() if now is None else now
+    path = _bar_cache.path_for(CACHE, f"{coin}_USDT", days, bars_from_candles, now)
+    cached = _bar_cache.read(path)
+    if cached is not None:
+        return cached
     spans, got = [], 0
-    start = int(time.time()) - days * 86400
-    cursor = start
+    cursor = int(now) - days * 86400
     pair = f"{coin}_USDT"
     try:
-        while cursor < int(time.time()) and got < days * 24 + 50:
+        while cursor < int(now) and got < days * 24 + 50:
             url = (f"https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair={pair}"
                    f"&interval=1h&from={cursor}&limit=1000")
             chunk = _get(url)
@@ -69,24 +78,10 @@ def klines_1h(coin: str, days: int) -> list[Bar]:
             if last_ts <= cursor:
                 break
             cursor = last_ts + 3600
-            end = last_ts
             time.sleep(0.12)                              # polite to the public endpoint
     except Exception as e:
         print(f"  ! {coin}: {type(e).__name__}", file=sys.stderr)
-        cache.write_text("")
-        return []
-    _ = end
-    bars: list[Bar] = []
-    seen = set()
-    for c in spans:
-        ts = c[0]
-        if ts in seen:
-            continue
-        seen.add(ts)
-        # [ts, quote_vol, close, high, low, open, ...]
-        bars.append((float(c[5]), float(c[3]), float(c[4]), float(c[2])))
-    with cache.open("w", newline="") as f:
-        w = csv.writer(f)
-        for o, h, low, cl in bars:
-            w.writerow([o, h, low, cl])
+        return []                                         # never cached: a blip is not "no data"
+    bars = bars_from_candles(spans)
+    _bar_cache.write(path, bars)
     return bars

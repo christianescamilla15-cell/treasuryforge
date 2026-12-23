@@ -10,7 +10,11 @@ import tempfile
 import pytest
 
 from scripts import preflight_arm
+from treasuryforge import policy_state
 from treasuryforge.journal import Journal
+from treasuryforge.policy import PolicyConfig, PolicyEngine
+from treasuryforge.types import Intent, MarketTick, Side
+from treasuryforge.wallet import SimWallet
 
 # The eth/SDK deps are quarantined on the VPS (see treasuryforge/exchanges/hyperliquid/signer.py),
 # so the suite must not import eth_account. Golden value, derived ONCE with eth-account 0.13:
@@ -23,6 +27,20 @@ _ADDRESS = "0x8fd379246834eac74B8419FfdA202CF8051F7A03"
 def _derive(agent_key: str) -> str:
     assert agent_key == _KEY, "only the pinned test key has a golden address"
     return _ADDRESS
+
+
+def _policy() -> PolicyEngine:
+    return PolicyEngine(PolicyConfig(allowed_symbols=frozenset({"BTC"}), max_notional_per_tx=50.0,
+                                     max_tx_per_window=5, window_steps=3600, max_drawdown_pct=0.10))
+
+
+def _tripped_policy() -> PolicyEngine:
+    """A breaker tripped by the real engine: anchored at 100 of collateral, then 85 (< 90 floor)."""
+    p = _policy()
+    p.evaluate(Intent("BTC", Side.BUY, 0.0, quote_amount=11.0), MarketTick("BTC", 1.0, 1), SimWallet(100.0))
+    p.evaluate(Intent("BTC", Side.BUY, 0.0, quote_amount=11.0), MarketTick("BTC", 1.0, 2), SimWallet(85.0))
+    assert p.tripped
+    return p
 
 
 def check_all(**kw):
@@ -52,9 +70,8 @@ def arm_env():
     with open(relay_path, "w", encoding="utf-8") as f:
         json.dump({"ts": 100000}, f)
 
-    # default clear policy
-    policy_dir = os.path.join(d, "policy")
-    Journal(policy_dir).checkpoint({"_tripped": False})
+    # default clear policy, persisted the way run_autonomous.py persists it
+    policy_state.persist(Journal(os.path.join(d, policy_state.LIVE_DIR)), _policy(), ts=1)
 
     yield d, relay_path
 
@@ -178,9 +195,8 @@ def test_arm_preflight_tripped_breaker(arm_env):
 
     mock_info = MockInfo(authorized_list=[agent_address], collateral=1200.0)
 
-    # Trip the circuit breaker in policy state
-    policy_dir = os.path.join(state_dir, "policy")
-    Journal(policy_dir).checkpoint({"_tripped": True})
+    # Trip the circuit breaker for real and persist it where the live loop does
+    policy_state.persist(Journal(os.path.join(state_dir, policy_state.LIVE_DIR)), _tripped_policy(), ts=2)
 
     ok = check_all(
         mode="paper",
@@ -238,3 +254,15 @@ def test_arm_preflight_fails_closed_without_signing_deps(arm_env):
         derive_address=_missing,
     )
     assert ok is False
+
+
+def test_latch_check_reads_where_the_live_loop_writes(arm_env):
+    # defect 2026-11-24: the check read state/policy/state.json['_tripped'], a file and key nobody
+    # writes, while run_autonomous persists policy_state events in state/policy_live — so a
+    # tripped breaker passed the arm preflight. The oracle here is the writer itself.
+    state_dir, _ = arm_env
+    assert preflight_arm._check_latch(state_dir) is True
+    policy_state.persist(Journal(os.path.join(state_dir, policy_state.LIVE_DIR)), _tripped_policy(), ts=2)
+    assert preflight_arm._check_latch(state_dir) is False
+    Journal(os.path.join(state_dir, "policy")).checkpoint({"_tripped": False})  # the old place says nothing
+    assert preflight_arm._check_latch(state_dir) is False

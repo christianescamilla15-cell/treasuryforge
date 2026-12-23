@@ -4,6 +4,12 @@ For each tick:  agent.decide -> policy.evaluate -> (if allowed) executor.execute
 Every decision and ruling is appended to an auditable ledger, so we can verify
 the system "makes correct operations" by reading exactly what happened and why.
 
+With a Journal, the WAL alone rebuilds the durable state (see ledger_replay.py): a
+`genesis` event with the state at run start, the drawdown `anchor` the policy fixes on
+its first evaluation, every `fill` (symbol, fee currency and the notional the windows
+count) and the breaker `trip`. A freshly latched breaker is persisted BEFORE the audit
+log announces it, so no durable record can say "tripped" while the state says otherwise.
+
 This is the loop you would later wrap in a service (nssm / VPS) for real 24/7
 operation — but only after the local validation gates are green.
 """
@@ -12,6 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from . import control_totals, ledger_replay
 from .agent import Strategy
 from .audit import AuditLog
 from .executor import Executor
@@ -39,6 +46,9 @@ class RunReport:
     ledger: list[LedgerEvent] = field(default_factory=list)
     denials: dict[str, int] = field(default_factory=dict)
     breaker_tripped: bool = False
+    ref_prices: list[float] = field(default_factory=list)    # reference price of each fill
+    controls: control_totals.ControlTotals = field(default_factory=control_totals.ControlTotals)
+    discrepancies: list[str] = field(default_factory=list)   # failed cuadres (empty = OK)
 
     @property
     def pnl(self) -> float:
@@ -58,11 +68,14 @@ class RunReport:
             f"final equity   : {self.final_equity:,.2f}",
             f"pnl            : {self.pnl:+,.2f} ({self.pnl_pct:+.2%})",
             f"breaker tripped: {self.breaker_tripped}",
+            f"controls       : {self.controls.render()}",
+            f"cuadres        : {'OK' if not self.discrepancies else len(self.discrepancies)}",
         ]
         if self.denials:
             lines.append("denials by reason:")
             for reason, n in sorted(self.denials.items(), key=lambda kv: -kv[1]):
                 lines.append(f"  {n:>4}x  {reason}")
+        lines.extend(f"  ! {d}" for d in self.discrepancies)
         return "\n".join(lines)
 
 
@@ -87,6 +100,12 @@ class Runner:
         report = RunReport(initial_equity=0.0, final_equity=0.0)
         first = True
         pending: tuple[Intent, int] | None = None     # (approved intent, decided_ts)
+        initial_balances = self.wallet.snapshot()
+        anchored = True
+        if self.journal is not None:
+            self.journal.append_event({"kind": "genesis", "state": {
+                "policy": self.policy.snapshot(), "wallet": self.wallet.snapshot()}})
+            anchored = self.policy.snapshot()["starting_equity"] is not None
 
         for tick in self.market.ticks(steps):
             prices = {tick.symbol: tick.price}
@@ -104,7 +123,17 @@ class Runner:
                 self._log(report, tick.ts, tick.price, "HOLD", "no signal")
                 continue
 
+            was_tripped = self.policy.tripped
             verdict: Verdict = self.policy.evaluate(intent, tick, self.wallet)
+            if self.journal is not None:
+                if not anchored:
+                    anchored = True
+                    self.journal.append_event({"kind": "anchor", "ts": tick.ts, "starting_equity":
+                                               self.policy.snapshot()["starting_equity"]})
+                if self.policy.tripped and not was_tripped:
+                    # a freshly latched breaker is money-relevant — persist it before announcing it
+                    self.journal.append_event({"kind": "trip", "ts": tick.ts, "reason": verdict.reason})
+                    self.journal.checkpoint(self._state(tick.ts))
             if self.audit is not None:
                 self.audit.record({
                     "ts": tick.ts, "price": tick.price,
@@ -116,9 +145,6 @@ class Runner:
                 self._tally_denial(report, verdict.reason)
                 self._log(report, tick.ts, tick.price, "DENIED",
                           f"{intent.side.value} {intent.base_amount} :: {verdict.reason}")
-                # a freshly latched breaker is money-relevant — persist it now
-                if self.journal is not None and self.policy.tripped:
-                    self.journal.checkpoint(self._state(tick.ts))
                 continue
 
             if self.execution_delay <= 0:
@@ -128,9 +154,15 @@ class Runner:
 
         report.final_equity = self.wallet.equity(self._last_prices)
         report.breaker_tripped = self.policy.tripped
+        report.controls = control_totals.control_totals(zip(report.fills, report.ref_prices))
+        report.discrepancies.extend(
+            control_totals.reconcile_balances(initial_balances, report.fills, self.wallet.snapshot()))
+        if self.journal is not None:
+            report.discrepancies.extend(ledger_replay.verify(self.journal, self.policy.config))
         return report
 
     def _settle(self, report: RunReport, intent: Intent, tick: MarketTick) -> None:
+        before = self.wallet.snapshot()
         try:
             fill = self.executor.execute(intent, tick, self.wallet)
         except InsufficientFunds:
@@ -139,15 +171,20 @@ class Runner:
             self._log(report, tick.ts, tick.price, "DENIED",
                       f"{intent.side.value} {intent.base_amount} :: fill_aborted (price moved)")
             return
-        self.policy.register_fill(tick.ts, fill.base_amount * fill.price)
+        report.discrepancies.extend(
+            control_totals.check_order(fill, tick.price, before, self.wallet.snapshot()))
+        notional = fill.base_amount * fill.price
+        self.policy.register_fill(tick.ts, notional)
         report.fills.append(fill)
+        report.ref_prices.append(tick.price)
         self._log(report, tick.ts, tick.price, "FILL",
                   f"{fill.side.value} {fill.base_amount} @ {fill.price} "
                   f"fee={fill.fee} :: {intent.reason}")
         if self.journal is not None:
             self.journal.append_event({
-                "ts": fill.ts, "side": fill.side.value, "base": fill.base_amount,
-                "price": fill.price, "fee": fill.fee,
+                "kind": "fill", "ts": fill.ts, "symbol": fill.symbol, "side": fill.side.value,
+                "base": fill.base_amount, "price": fill.price, "fee": fill.fee,
+                "fee_currency": fill.fee_currency, "notional": notional, "ref_price": tick.price,
             })
             self.journal.checkpoint(self._state(fill.ts))
 
