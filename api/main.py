@@ -18,8 +18,10 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 # Project root is one level up from api/ — required for `from treasuryforge import …`
@@ -64,6 +66,12 @@ app.add_middleware(
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
+@app.exception_handler(RequestValidationError)
+def not_valid(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """422 without the input: the default answer repeats it, and with NaN in it the answer was a 500."""
+    return JSONResponse({"detail": [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]}, 422)
+
+
 def _count_tests() -> dict:
     test_files = list((_REPO_ROOT / "tests").rglob("test_*.py"))
     total_funcs = 0
@@ -100,9 +108,9 @@ _STATS = {
     "rules": [
         {"n": 1, "id": "kill_switch", "purpose": "global stop — denies everything"},
         {"n": 2, "id": "circuit_breaker", "purpose": "trip on max_drawdown_pct, stay tripped"},
-        {"n": 3, "id": "staleness_gate", "purpose": "deny if context older than budget"},
+        {"n": 3, "id": "staleness_gate", "purpose": "deny if the price can't be one or the data is too old"},
         {"n": 4, "id": "symbol_allowlist", "purpose": "only approved symbols"},
-        {"n": 5, "id": "per_tx_notional_cap", "purpose": "no single trade above cap"},
+        {"n": 5, "id": "per_tx_notional_cap", "purpose": "no trade above cap, or without a value"},
         {"n": 6, "id": "rate_limit", "purpose": "max trades per rolling window"},
         {"n": 7, "id": "spend_budget", "purpose": "max notional value per window"},
         {"n": 8, "id": "solvency", "purpose": "never approve what wallet cannot afford"},
@@ -148,9 +156,9 @@ def stats():
 # ── Policy evaluate ───────────────────────────────────────────────────
 class EvaluateRequest(BaseModel):
     symbol: str = Field(..., examples=["TOKEN"])
-    side: str = Field(..., examples=["BUY", "SELL"])
-    notional: float = Field(..., gt=0, examples=[200.0])
-    price: float = Field(..., gt=0, examples=[100.0])
+    side: str = Field(..., pattern="^(?i:buy|sell)$", examples=["BUY", "SELL"])
+    notional: float = Field(..., gt=0, allow_inf_nan=False, examples=[200.0])
+    price: float = Field(..., gt=0, allow_inf_nan=False, examples=[100.0])
     config: dict | None = Field(default=None)
 
 
@@ -164,7 +172,7 @@ def policy_evaluate(req: EvaluateRequest):
     o = req.config or {}
     try:
         cfg = PolicyConfig(
-            allowed_symbols=frozenset(o.get("allowed_symbols", ["TOKEN", "BTC", "ETH"])),
+            allowed_symbols=o.get("allowed_symbols", ["TOKEN", "BTC", "ETH"]),     # a string is refused
             max_notional_per_tx=float(o.get("max_notional_per_tx", 500.0)),
             max_tx_per_window=int(o.get("max_tx_per_window", 3)),
             window_steps=int(o.get("window_steps", 10)),
@@ -173,6 +181,7 @@ def policy_evaluate(req: EvaluateRequest):
             kill_switch=bool(o.get("kill_switch", False)),
             max_notional_per_window=o.get("max_notional_per_window"),
         )
+        wallet = SimWallet(quote=float(o.get("starting_quote", 10_000.0)))
     except Exception as e:
         raise HTTPException(400, f"invalid config: {e}") from e
 
@@ -181,7 +190,6 @@ def policy_evaluate(req: EvaluateRequest):
     base_amount = req.notional / req.price
     intent = Intent(symbol=req.symbol, side=side, base_amount=base_amount)
     tick = MarketTick(symbol=req.symbol, price=req.price, ts=0)
-    wallet = SimWallet(quote=float(o.get("starting_quote", 10_000.0)))
 
     verdict = engine.evaluate(intent, tick, wallet)
     rule = None
@@ -199,7 +207,7 @@ def policy_evaluate(req: EvaluateRequest):
             "symbol": intent.symbol,
             "side": intent.side.value,
             "base_amount": intent.base_amount,
-            "notional": intent.notional(tick.price),
+            "notional": req.notional,
         },
         "policy_module": "treasuryforge.policy.PolicyEngine",
         "real_code": True,
