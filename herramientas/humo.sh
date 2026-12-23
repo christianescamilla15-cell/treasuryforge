@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Prueba de humo post-despliegue (y de arranque del contenedor en CI). Sale con 0 sólo si responde
-# lo que la demo necesita, no sólo un 200.
+# lo que la demo o la API necesitan, no sólo un 200.
 #
-#   herramientas/humo.sh demo https://treasuryforge.vercel.app
+#   herramientas/humo.sh demo https://ch-demo-treasuryforge.vercel.app
 #   herramientas/humo.sh api  https://treasuryforge-api.onrender.com
 #   herramientas/humo.sh api  http://127.0.0.1:8000          # contenedor local / CI
 set -euo pipefail
@@ -36,8 +36,10 @@ exige() {  # exige <texto> <cuerpo> <qué>
 case "$tipo" in
   demo)
     html=$(obtener /)
-    exige "<title>TreasuryForge" "$html" "la página de la demo carga"
-    exige "demo.js" "$html" "la página referencia su script"
+    exige "<title>Wax" "$html" "la página de la demo carga"
+    exige 'src="app.mjs"' "$html" "la página referencia su programa"
+    exige "class Policy" "$(obtener /engine.mjs)" "el motor de la página se sirve"
+    exige '"prices":\[' "$(obtener /market.json)" "el mercado grabado se sirve"
     ;;
   api)
     exige '"status":"ok"' "$(obtener /api/health)" "salud de la API"

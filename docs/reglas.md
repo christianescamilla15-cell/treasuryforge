@@ -92,7 +92,7 @@ Además de estas pruebas, la puerta de mutación (`scripts/mutation.sh` con mutm
 | Riesgo de ruina: compuertas estrictas (ventaja, crecimiento, Kelly, ruina, drawdown esperado) | `tests/risk/test_risk_of_ruin.py::test_policy_rejects_full_kelly_on_ruin` · `tests/risk/test_risk_of_ruin.py::test_policy_rejects_negative_edge` · `tests/risk/test_ruin_mutation.py::test_edge_gate_is_strict` · `tests/risk/test_ruin_mutation.py::test_expected_drawdown_gate_is_strict` · `tests/risk/test_ruin_mutation.py::test_risk_of_ruin_gate_is_strict` |
 | Los estadísticos dan lo mismo en Python 3.11 y 3.12 (serie constante ⇒ Sharpe 0) | `tests/backtest/test_sizing_backtest.py::test_sharpe_sign_and_zero` (en la matriz 3.11 + 3.12 del CI) |
 
-## 8. API de la demo (`api/main.py`) — job `api` del CI
+## 8. API HTTP (`api/main.py`) — job `api` del CI
 
 | Regla | Pruebas |
 |---|---|
@@ -194,3 +194,17 @@ frescura). Los scripts de investigación guardan velas; su llave incluye la huel
 | (latente) Una comisión de venta cobrada en base no salía de ninguna pata | `tests/core/test_cuadres.py::test_a_sell_fee_charged_in_base_is_debited_from_base_not_vanished` |
 | La llave del caché de velas no llevaba la huella del código ni el día, y un fallo de red quedaba como «sin datos» | `tests/core/test_cache_velas.py::test_bars_cached_by_an_older_transform_are_never_served` · `tests/core/test_cache_velas.py::test_a_network_blip_is_not_cached_as_no_data` |
 | El invariante «el freno no se des-dispara» de la máquina de estados nunca se ejercitaba (ninguna historia disparaba el freno) | `tests/core/test_policy_stateful.py::test_policy_machine` |
+
+## 15. La demo del navegador (`demo/`)
+
+La página corre una copia del motor en JavaScript. Las pruebas abren la página publicable, con sus propias cabeceras, en un
+Chrome sin ventana (`tests/demo/browser.py`) y la comparan con el motor de Python.
+
+| Regla | Pruebas |
+|---|---|
+| La copia decide lo mismo que el motor: mismas decisiones, saldos, piso y sello final en 100 historias de reinicios (96 al azar), en un mercado que se desploma y en otro que sube y baja, con las siete salidas posibles ejercitadas | `tests/demo/test_demo.py::test_the_page_decides_the_same_as_the_engine` |
+| Wax no aprueba nada después de frenarse, por más que se reinicie; la copia que olvida, sí | `tests/demo/test_demo.py::test_the_page_decides_the_same_as_the_engine` |
+| Lo que se lee en la página (efectivo, tokens, piso, sello, mensaje) es lo que hizo el motor, también al recargar | `tests/demo/test_demo.py::test_the_page_shows_what_the_engine_did` (2 idiomas) |
+| La bitácora de la página lleva los sellos del motor y señala el primer renglón alterado | `tests/demo/test_demo.py::test_the_log_on_the_page_is_sealed_and_finds_the_altered_line` (2 idiomas) |
+| El mercado que recorre es el del simulador, no uno escogido a mano | `tests/demo/test_demo.py::test_the_market_of_the_demo_is_the_simulators` |
+| Dice lo mismo en los dos idiomas; un idioma que no existe o un mercado que no carga no dejan la página en blanco | `tests/demo/test_demo.py::test_the_page_says_the_same_in_both_languages` (2 idiomas) · `tests/demo/test_demo.py::test_a_language_that_does_not_exist_does_not_leave_the_page_blank` · `tests/demo/test_demo.py::test_without_its_market_the_page_says_so` |

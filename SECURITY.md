@@ -29,8 +29,8 @@ propone las actualizaciones.
   `deploy/README.md` y `deploy/bitso.env.example`.
 - La llave de Bitso es sólo de operación (sin retiro) y con lista de IP permitidas; la escalera de validación
   (`scripts/validate_live.py`) prueba que **no** puede retirar antes de cualquier orden.
-- La llave HMAC `demo-api-key-not-for-prod` de `api/main.py` es pública a propósito: sólo firma la cadena de
-  auditoría de la demo y nunca protege nada real.
+- Dos llaves HMAC son públicas a propósito, porque sólo firman bitácoras de ejemplo: `wax-demo`, la de la demo
+  (`demo/seal.mjs`), y `demo-api-key-not-for-prod`, la de la API (`api/main.py`). Nunca protegen nada real.
 
 ## Excepciones vigentes (con motivo)
 

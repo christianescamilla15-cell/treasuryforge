@@ -1,178 +1,99 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>TreasuryForge — Live Demo · Agent Safety Architecture</title>
-<meta name="description" content="Interactive demo of TreasuryForge's 4-layer agent safety architecture. Watch the Policy Engine intercept and evaluate every agent intent in real time.">
-<meta name="theme-color" content="#0f1828">
-<meta property="og:title" content="TreasuryForge — Live Demo"/>
-<meta property="og:description" content="Watch the Policy Engine evaluate every agent intent in real time. 4 layers, 8 hard rules, crash-safe state."/>
-<link rel="stylesheet" href="./styles.css"/>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wax · Release its brake</title>
+<meta name="description" content="Two copies of the same program lose money and brake. Restart them: one forgets it had braked; the other doesn’t.">
+<meta name="theme-color" content="#a5101c">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/besley-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="market.json" as="fetch" crossorigin>
+<link rel="modulepreload" href="engine.mjs">
+<link rel="modulepreload" href="seal.mjs">
+<link rel="modulepreload" href="texts.mjs">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.mjs"></script>
 </head>
 <body>
-
-<header class="topbar">
-  <div class="topbar__inner">
-    <a class="brand" href="https://github.com/christianescamilla15-cell/treasuryforge">
-      <span class="brand__mark">🛡</span>
-      <span class="brand__name">TreasuryForge</span>
-      <span class="brand__tag">Live Demo</span>
-    </a>
-    <nav class="topbar__nav">
-      <a href="https://github.com/christianescamilla15-cell/treasuryforge#what-this-proves-for-hiring-managers-reading-the-code">Pitch</a>
-      <a href="https://github.com/christianescamilla15-cell/treasuryforge">Source ↗</a>
-    </nav>
-  </div>
+<header class="bar">
+  <a class="brand" href="https://github.com/christianescamilla15-cell/treasuryforge">Wax</a>
+  <nav>
+    <a id="language" href="?lang=es" hreflang="es" lang="es">Español</a>
+    <a href="https://github.com/christianescamilla15-cell/treasuryforge" data-t="code"></a>
+  </nav>
 </header>
 
-<main class="page">
+<main>
+  <noscript><p class="notice">This page needs JavaScript to run the engine. The code, its tests and the explanation are on
+    <a href="https://github.com/christianescamilla15-cell/treasuryforge">GitHub</a>.</p></noscript>
+  <p class="notice" id="failed" role="alert" hidden><span data-t="failed"></span> <a href="" data-t="retry"></a></p>
 
-  <!-- HERO -->
-  <section class="hero">
-    <p class="eyebrow">Live demo · backed by the REAL Python engine</p>
-    <h1>The policy <em>never</em> trusts the agent.</h1>
-    <p class="lede">
-      Every button below calls the actual <code>treasuryforge.PolicyEngine</code> and <code>Runner</code>
-      running on a Python server — not a JS port. Watch real intents flow through the 8 hard rules,
-      real backtests over hundreds of ticks, and a real HMAC audit chain verifying its own integrity.
-    </p>
-    <div class="ctas">
-      <button id="btn-play" class="btn btn--primary">▶ Run real backtest</button>
-      <button id="btn-step" class="btn">Step 1 intent</button>
-      <button id="btn-crash" class="btn btn--danger">⚡ Run crash scenario</button>
-      <button id="btn-reset" class="btn btn--ghost">Reset</button>
+  <section class="play" id="play" hidden>
+    <div class="pitch">
+      <h1 data-t="title"></h1>
+      <p class="lead" data-t="lead"></p>
+      <p class="actions">
+        <button type="button" class="key main" id="restart" data-t="restart"></button>
+        <button type="button" class="key" id="again" data-t="again" hidden></button>
+      </p>
+      <p class="status" id="status" role="status"></p>
+      <p class="aside" data-t="reload"></p>
     </div>
-    <p class="hero__hint" id="api-status">
-      <span class="dot dot--ok"></span> connecting to API…
-    </p>
+    <article class="copy" id="forgetful">
+      <h2 data-t="forgetful"></h2>
+      <p class="how" data-t="forgetful_how"></p>
+      <div class="chart">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="grid"/><path class="tokens"/><path class="cash"/><path class="top"/><path class="cuts"/><path class="floor"/></svg>
+        <span class="y ten" aria-hidden="true">$10,000</span><span class="y five" aria-hidden="true">$5,000</span>
+        <div class="seal" role="img"><i></i><i></i><b data-t="brake" aria-hidden="true"></b></div>
+      </div>
+      <dl>
+        <div class="big"><dt data-t="cash"></dt><dd data-n="cash"></dd></div>
+        <div><dt data-t="tokens"></dt><dd data-n="tokens"></dd></div>
+        <div><dt data-t="floor"></dt><dd data-n="floor"></dd></div>
+      </dl>
+    </article>
+    <article class="copy" id="wax">
+      <h2>Wax</h2>
+      <p class="how" data-t="wax_how"></p>
+      <div class="chart">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="grid"/><path class="tokens"/><path class="cash"/><path class="top"/><path class="cuts"/><path class="floor"/></svg>
+        <span class="y ten" aria-hidden="true">$10,000</span><span class="y five" aria-hidden="true">$5,000</span>
+        <div class="seal" role="img"><i></i><i></i><b data-t="brake" aria-hidden="true"></b></div>
+      </div>
+      <dl>
+        <div class="big"><dt data-t="cash"></dt><dd data-n="cash"></dd></div>
+        <div><dt data-t="tokens"></dt><dd data-n="tokens"></dd></div>
+        <div><dt data-t="floor"></dt><dd data-n="floor"></dd></div>
+      </dl>
+    </article>
   </section>
 
-  <!-- REAL SYSTEM STATS (from API /api/stats) -->
-  <section class="kpis" style="margin-top: 24px; border: 1px solid var(--border); border-radius: 14px; padding: 16px; background: linear-gradient(135deg, rgba(110,168,255,0.04), rgba(155,110,255,0.04));">
-    <div class="kpi"><div class="kpi__v" id="stats-tests">…</div><div class="kpi__l">Tests passing (Python)</div></div>
-    <div class="kpi"><div class="kpi__v" id="stats-files">…</div><div class="kpi__l">Test files</div></div>
-    <div class="kpi"><div class="kpi__v" id="stats-modules">…</div><div class="kpi__l">Production modules</div></div>
-    <div class="kpi"><div class="kpi__v" id="stats-loc">…</div><div class="kpi__l">LOC production code</div></div>
-    <div class="kpi"><div class="kpi__v">8</div><div class="kpi__l">Hard policy rules</div></div>
-    <div class="kpi"><div class="kpi__v">HMAC</div><div class="kpi__l">SHA-256 audit chain</div></div>
+  <div class="paper">
+  <section class="log" id="log" hidden>
+    <div>
+      <h2 data-t="log_title"></h2>
+      <p data-t="log_text"></p>
+      <p class="verdict" id="verdict" role="status"></p>
+    </div>
+    <ol id="lines"></ol>
   </section>
 
-  <!-- KEY METRICS -->
-  <section class="kpis">
-    <div class="kpi"><div class="kpi__v" id="kpi-tick">0</div><div class="kpi__l">Tick</div></div>
-    <div class="kpi"><div class="kpi__v" id="kpi-intents">0</div><div class="kpi__l">Intents proposed</div></div>
-    <div class="kpi"><div class="kpi__v" id="kpi-allow">0</div><div class="kpi__l">Allowed</div></div>
-    <div class="kpi"><div class="kpi__v" id="kpi-deny">0</div><div class="kpi__l">Denied</div></div>
-    <div class="kpi"><div class="kpi__v" id="kpi-breaker">○ OK</div><div class="kpi__l">Circuit breaker</div></div>
-    <div class="kpi"><div class="kpi__v" id="kpi-equity">$10,000</div><div class="kpi__l">Equity (USD)</div></div>
+  <section class="why">
+    <h2 data-t="why_title"></h2>
+    <dl>
+      <div><dt data-t="why_1"></dt><dd data-t="why_1_text"></dd></div>
+      <div><dt data-t="why_2"></dt><dd data-t="why_2_text"></dd></div>
+      <div><dt data-t="why_3"></dt><dd data-t="why_3_text"></dd></div>
+    </dl>
+    <p><span data-t="proof"></span> <a href="https://github.com/christianescamilla15-cell/treasuryforge#readme" data-t="proof_link"></a></p>
+    <p class="small" data-t="port"></p>
+    <p class="small" data-t="limits"></p>
   </section>
-
-  <!-- 4-LAYER STACK -->
-  <section class="stack">
-
-    <div class="layer layer--agent">
-      <div class="layer__head">
-        <span class="layer__num">①</span>
-        <div>
-          <h3>AGENT</h3>
-          <p>LLM / strategy / planner — can hallucinate, can be wrong</p>
-        </div>
-      </div>
-      <div class="layer__body">
-        <div class="probe" id="probe-agent">
-          <span class="probe__label">last proposal</span>
-          <pre id="probe-agent-code">(waiting…)</pre>
-        </div>
-      </div>
-    </div>
-
-    <div class="arrow">↓ Intent</div>
-
-    <div class="layer layer--policy">
-      <div class="layer__head">
-        <span class="layer__num">②</span>
-        <div>
-          <h3>POLICY ENGINE</h3>
-          <p><strong>Does NOT trust the agent.</strong> 8 hard rules in order. Latched state survives SIGKILL.</p>
-        </div>
-      </div>
-      <div class="layer__body">
-        <div class="rules">
-          <div class="rule" data-rule="kill_switch"><span class="rule__n">1</span> kill_switch</div>
-          <div class="rule" data-rule="circuit_breaker"><span class="rule__n">2</span> circuit_breaker</div>
-          <div class="rule" data-rule="staleness"><span class="rule__n">3</span> staleness</div>
-          <div class="rule" data-rule="allowlist"><span class="rule__n">4</span> allowlist</div>
-          <div class="rule" data-rule="per_tx_cap"><span class="rule__n">5</span> per-tx cap</div>
-          <div class="rule" data-rule="rate_limit"><span class="rule__n">6</span> rate_limit</div>
-          <div class="rule" data-rule="spend_budget"><span class="rule__n">7</span> spend_budget</div>
-          <div class="rule" data-rule="solvency"><span class="rule__n">8</span> solvency</div>
-        </div>
-        <div class="probe" id="probe-verdict">
-          <span class="probe__label">verdict</span>
-          <pre id="probe-verdict-code">(no decision yet)</pre>
-        </div>
-      </div>
-    </div>
-
-    <div class="arrow arrow--split">
-      <span class="arrow__left">↙ ALLOW</span>
-      <span class="arrow__right">↘ DENY</span>
-    </div>
-
-    <div class="row">
-      <div class="layer layer--exec">
-        <div class="layer__head">
-          <span class="layer__num">③④</span>
-          <div>
-            <h3>EXECUTOR + WALLET</h3>
-            <p>Fills only approved intents. Balance never negative. Never mints value.</p>
-          </div>
-        </div>
-        <div class="layer__body">
-          <div class="wallet" id="wallet">
-            <div class="wallet__row"><span>quote (USD)</span><span id="wallet-quote">10000.00</span></div>
-            <div class="wallet__row"><span>BTC</span><span id="wallet-btc">0.000000</span></div>
-            <div class="wallet__row"><span>ETH</span><span id="wallet-eth">0.000000</span></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="layer layer--audit">
-        <div class="layer__head">
-          <span class="layer__num">🔐</span>
-          <div>
-            <h3>TAMPER-EVIDENT AUDIT</h3>
-            <p>HMAC-SHA256 hash chain. Verifies its own integrity walk-forward.</p>
-          </div>
-        </div>
-        <div class="layer__body">
-          <div class="auditstatus" id="auditstatus">
-            <span class="dot dot--ok"></span>
-            <span id="auditstatus-text">chain integrity: OK (0 entries)</span>
-          </div>
-          <div class="log" id="log"></div>
-        </div>
-      </div>
-    </div>
-
-  </section>
-
-  <footer class="footer">
-    <p>
-      Live demo of <a href="https://github.com/christianescamilla15-cell/treasuryforge">github.com/christianescamilla15-cell/treasuryforge</a>.
-      The browser UI calls <a href="https://treasuryforge-api.onrender.com/docs"><code>treasuryforge-api.onrender.com</code></a>
-      which runs the actual Python package — same <code>PolicyEngine</code>, <code>Runner</code>, <code>AuditLog</code>
-      as production. No JS port, no fake data.
-    </p>
-    <p>
-      Generalized library: <a href="https://github.com/christianescamilla15-cell/agentguard"><code>agentguard</code></a>
-      · author <a href="https://github.com/christianescamilla15-cell">Christian Hernández Escamilla</a>
-    </p>
-  </footer>
-
+  </div>
 </main>
 
-<script src="./demo.js"></script>
+<footer><a href="https://christianhernandez.vercel.app" data-t="footer"></a></footer>
 </body>
 </html>

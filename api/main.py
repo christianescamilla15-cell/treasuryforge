@@ -1,8 +1,9 @@
 """TreasuryForge HTTP API — thin FastAPI wrapper over the REAL Python engine.
 
 Exposes the actual treasuryforge package (PolicyEngine, Runner, MeanReversionAgent,
-SimExecutor, SimWallet, MarketSimulator, AuditLog) over HTTP. The browser demo at
-treasuryforge.vercel.app calls these endpoints — no JS port, no fake data.
+SimExecutor, SimWallet, MarketSimulator, AuditLog) over HTTP, to try the rules from
+another program. The public demo does not use it: it runs its own copy of the engine
+in the browser, and tests/demo makes that copy answer to this one.
 
 Same 8 rules, same crash-safe state, same HMAC audit chain — all enforced by
 production code in treasuryforge/policy.py, runner.py, audit.py.
@@ -42,7 +43,7 @@ from treasuryforge.types import Intent, MarketTick, Side
 # ──────────────────────────────────────────────────────────────────────
 app = FastAPI(
     title="TreasuryForge API",
-    description="HTTP wrapper over the real Python policy engine. Backs treasuryforge.vercel.app demo.",
+    description="HTTP wrapper over the real Python policy engine: try its rules from another program.",
     version="1.0.0",
     docs_url="/docs",
     redoc_url=None,

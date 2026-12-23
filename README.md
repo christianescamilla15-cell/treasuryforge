@@ -11,8 +11,10 @@ Wax simulates a crypto treasury to answer one question: what happens when whoeve
 never touches the wallet. It proposes an order, a separate engine approves or denies it with fixed rules, and only what was
 approved gets executed. Today the strategy is a plain algorithm; an LLM would go in the same place, with the same limits.
 
-**[Try to alter its log](https://ch-demo-treasuryforge.vercel.app)**: change a figure in any of the 12 records and your
-browser finds where the chain breaks. The demo still opens under its former name, TreasuryForge.
+**[Release its brake](https://ch-demo-treasuryforge.vercel.app/?lang=en)**: the market crashes, two copies of the program buy
+every dip, and their brake stops them. Restart them and see which one starts spending again.
+
+<a href="https://ch-demo-treasuryforge.vercel.app/?lang=en"><img src="docs/capturas/demo-en.png" alt="The demo after four restarts. The copy that keeps its brake only in memory went from $5,030 in cash to $977. Wax, which keeps it on disk, still has $5,030."></a>
 
 ## What it does when something goes wrong
 
@@ -35,6 +37,7 @@ browser finds where the chain breaks. The demo still opens under its former name
 | Real crashes | The process is killed at every write to disk. In a batch of three orders, it dies at 42 different points |
 | Random histories | 200 histories of up to 40 steps each: nothing approved ever breaks a limit, the breaker or the balance |
 | The books | Every order and every run is added up again in decimals. If a cent is missing, the run says so |
+| The demo | It runs a copy of the engine in JavaScript. Over 100 histories of restarts, both have to make the same decisions and end with the same cents and the same seal |
 | The tests themselves | At least 85% of the bugs planted on purpose in each component have to be caught |
 
 ```bash
@@ -80,6 +83,7 @@ C4 diagrams in [`docs/arquitectura/`](docs/arquitectura/README.md) and decisions
 | [`journal.py`](treasuryforge/journal.py) · [`audit.py`](treasuryforge/audit.py) | The write-ahead log with its checkpoint, and the chained decision log |
 | [`control_totals.py`](treasuryforge/control_totals.py) | Adds up every order and every run |
 | [`backtest/`](treasuryforge/backtest) | Costs and the statistical gate that a strategy has to clear |
+| [`demo/`](demo) | The page to try, with its copy of the engine. No dependencies and no build step |
 
 ## Run it
 
@@ -88,7 +92,7 @@ python run_demo.py --steps 120                   # normal market
 python run_demo.py --crash --ledger              # prints every decision
 make ci                                          # lint, types, security, tests with coverage
 bash scripts/mutation.sh policy orders           # plants bugs in two components (Linux)
-pip install -r api/requirements-dev.txt && python api/main.py   # demo API on http://127.0.0.1:8000/docs
+pip install -r api/requirements-dev.txt && python api/main.py   # the engine over HTTP, on http://127.0.0.1:8000/docs
 ```
 
 Deployment, rollback and troubleshooting are in [`RUNBOOK.md`](RUNBOOK.md) (in Spanish).

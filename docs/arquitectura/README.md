@@ -33,19 +33,19 @@ C4Container
   Person(operador, "Operador")
   Person(visitante, "Visitante")
   System_Boundary(b, "treasuryforge") {
-    Container(demo, "Demo web", "HTML + CSS + JS sin dependencias · Vercel", "demo/: dibuja las 8 reglas, el interruptor y la cadena de auditoría; llama a la API")
-    Container(api, "API de la demo", "Python 3.11 · FastAPI · Docker en Render", "api/main.py: expone el motor REAL (evaluate, backtest, auditoría)")
+    Container(demo, "Demo web", "HTML + CSS + JS sin dependencias · Vercel", "demo/: corre en el navegador una copia del motor; reiniciarla no suelta el freno de Wax")
+    Container(api, "API HTTP del motor", "Python 3.11 · FastAPI · Docker en Render", "api/main.py: opcional; expone el motor por HTTP (evaluate, backtest, auditoría)")
     Container(nucleo, "Núcleo treasuryforge", "Python 3.11+ · sólo biblioteca estándar", "Agente, política, ejecutores, billetera, riesgo, protocolo de capital")
     Container(vivo, "Servicios en vivo", "systemd en un VPS", "run_live (fail-closed), run_autonomous (scalp), orquestador, sombra horaria, bitácora de spreads, reporte a Telegram")
     Container(scripts, "Scripts de investigación", "Python CLI", "scripts/: escaneos, backtests, validación en vivo por escalones")
     ContainerDb(estado, "Estado con cierre", "JSON en disco", "journal.py: WAL de una línea por evento + checkpoint atómico (os.replace)")
-    ContainerDb(auditoria, "Bitácora de auditoría", "JSONL con cadena HMAC-SHA256", "audit.py: cualquier edición, borrado o reorden rompe la cadena")
+    ContainerDb(auditoria, "Bitácora de auditoría", "JSONL con cadena HMAC-SHA256", "audit.py: editar, reordenar o quitar un renglón de en medio rompe la cadena")
     ContainerDb(mercado, "BD de mercado", "SQLite", "marketlab/store.py: velas y funding reales para reproducir sin red")
   }
   System_Ext(exchanges, "Exchanges", "Bitso, Hyperliquid y APIs públicas")
   System_Ext(tg, "Telegram")
   Rel(visitante, demo, "Usa", "HTTPS")
-  Rel(demo, api, "Llama", "JSON/HTTPS · CORS limitado")
+  Rel(demo, nucleo, "Copia su motor; tests/demo exige que decidan igual")
   Rel(api, nucleo, "Importa")
   Rel(vivo, nucleo, "Importa")
   Rel(scripts, nucleo, "Importa")
@@ -93,12 +93,12 @@ C4Component
   Rel(capital, backtest, "usa")
 ```
 
-## 4. Componentes de la API de la demo
+## 4. Componentes de la API HTTP
 
 ```mermaid
 C4Component
-  title Componentes · API de la demo (api/main.py)
-  Container_Boundary(a, "API de la demo") {
+  title Componentes · API HTTP (api/main.py)
+  Container_Boundary(a, "API HTTP") {
     Component(salud, "GET /api/health · GET /", "FastAPI", "Salud y lista de rutas")
     Component(stats, "GET /api/stats", "FastAPI", "Conteos calculados al importar + las 8 reglas")
     Component(evaluar, "POST /api/policy/evaluate", "FastAPI + pydantic", "Un Intent contra el PolicyEngine real; 422 si la entrada es inválida, 400 si la configuración lo es")

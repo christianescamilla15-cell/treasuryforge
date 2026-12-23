@@ -29,5 +29,6 @@ mutants/       # mutmut 3 run from the repo root (scripts/mutation.sh uses a thr
 build/
 dist/
 
-# dependencias de JS y variables de entorno locales (nunca se versionan)
+# dependencias de JS, enlace local con Vercel y variables de entorno (nunca se versionan)
 node_modules/
+.vercel/
