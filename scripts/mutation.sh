@@ -24,7 +24,7 @@ COMPONENTS=(
   "drift     | treasuryforge/risk/drift.py        | tests/risk/test_drift.py tests/risk/test_drift_mutation.py"
   "graveyard | treasuryforge/risk/graveyard.py    | tests/risk/test_graveyard.py tests/risk/test_graveyard_mutation.py"
   "live_gap  | treasuryforge/risk/live_gap.py     | tests/risk/test_live_gap.py tests/risk/test_live_gap_mutation.py"
-  "policy    | treasuryforge/policy.py            | tests/core/test_policy.py tests/core/test_policy_phase2.py tests/core/test_policy_stateful.py tests/core/test_policy_mutation.py"
+  "policy    | treasuryforge/policy.py            | tests/core/test_policy.py tests/core/test_policy_phase2.py tests/core/test_policy_stateful.py tests/core/test_policy_mutation.py tests/core/test_policy_impossible_numbers.py"
   "ruin      | treasuryforge/risk/ruin.py         | tests/risk/test_risk_of_ruin.py tests/risk/test_ruin_mutation.py"
   "orders    | treasuryforge/orders.py            | tests/core/test_orders_idempotency.py tests/core/test_orders_crash.py"
   "watchdog  | treasuryforge/watchdog.py          | tests/core/test_watchdog.py"
@@ -62,6 +62,10 @@ COMPONENTS=(
   "tsmom_bt  | treasuryforge/tsmom_backtest.py  | tests/core/test_tsmom_backtest.py"
   "control_totals | treasuryforge/control_totals.py | tests/core/test_cuadres.py"
   "ledger_replay | treasuryforge/ledger_replay.py | tests/core/test_wal_replay.py"
+  "types     | treasuryforge/types.py            | tests/core/test_policy_impossible_numbers.py tests/core/test_run_impossible_numbers.py"
+  "wallet    | treasuryforge/wallet.py           | tests/core/test_wallet_executor.py tests/core/test_run_impossible_numbers.py"
+  "simulator | treasuryforge/executor.py         | tests/core/test_wallet_executor.py tests/core/test_run_impossible_numbers.py"
+  "deployment_gate | treasuryforge/deployment_gate.py | tests/core/test_deployment_gate.py"
 )
 
 # mutate <src> <tests...>: prints "killed not_killed mutants score" (score -1 = did not run).

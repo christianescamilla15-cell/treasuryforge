@@ -23,6 +23,7 @@ en cada baja y su freno las detiene. Reinícialas y mira cuál vuelve a gastar.
 | La estrategia pide más del límite por orden | La niega y dice qué regla fue |
 | Pide muchas órdenes chicas | La detiene el límite de gasto por periodo |
 | El precio es viejo | Niega la orden |
+| La cantidad o el precio son negativos, o ni siquiera son un número | Niega la orden. Una estrategia con una cifra así en su historial tampoco recibe dinero |
 | La cartera cae por debajo de su piso | Dispara el freno y ya no aprueba nada más. Reiniciar no lo suelta |
 | Matan el proceso a la mitad (`kill -9`) | Al volver, el freno sigue disparado y ninguna orden aprobada se pierde ni se repite |
 | La casa de cambio no contesta si la orden llegó | Primero pregunta y sólo después reintenta, con el mismo identificador |
@@ -33,9 +34,9 @@ en cada baja y su freno las detiene. Reinícialas y mira cuál vuelve a gastar.
 | | |
 |---|---|
 | Reglas | [Cada regla de negocio](docs/reglas.md) está ligada a las pruebas que fallan si se rompe |
-| Los ocho límites | 33 decisiones escritas a mano, con un sí y un no en la frontera de cada regla. Un motor al que le falta una regla falla justo en ésa |
+| Los ocho límites | 45 decisiones escritas a mano, con un sí y un no en la frontera de cada regla. Un motor al que le falta una regla falla justo en ésa |
 | Caídas de verdad | Se mata el proceso en cada escritura a disco. En un lote de tres órdenes, muere en 42 puntos distintos |
-| Historias al azar | 200 historias de hasta 40 pasos: nada de lo aprobado rompe un límite, el freno ni el saldo |
+| Historias al azar | 200 historias de hasta 40 pasos, con órdenes absurdas de por medio: nada de lo aprobado rompe un límite, el freno ni el saldo |
 | Las cuentas | Cada orden y cada corrida se vuelven a sumar en decimales. Si falta un centavo, la corrida lo dice |
 | La demo | Corre una copia del motor en JavaScript. En 100 historias de reinicios, los dos tienen que decidir lo mismo y terminar con los mismos centavos y el mismo sello |
 | Las propias pruebas | Tienen que descubrir al menos el 85 % de los defectos sembrados a propósito en cada componente |
@@ -68,7 +69,7 @@ flowchart TD
     P -.-> J[("Registro previo + punto de control<br/>sobrevive a kill -9")]
 ```
 
-Las ocho reglas, en orden: interruptor de paro, freno por pérdida, datos viejos, símbolos permitidos, límite por orden, órdenes
+Las ocho reglas, en orden: interruptor de paro, freno por pérdida, datos malos o viejos, símbolos permitidos, límite por orden, órdenes
 por periodo, gasto por periodo y solvencia. El freno detiene órdenes nuevas; no deshace la pérdida de lo que ya se tenía.
 
 Diagramas C4 en [`docs/arquitectura/`](docs/arquitectura/README.md) y decisiones en [`docs/adr/`](docs/adr/).
