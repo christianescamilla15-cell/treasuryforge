@@ -1,4 +1,4 @@
-# API de la demo (Render, imagen api/Dockerfile con Python 3.11). Versiones FIJAS: cada build de
+# API HTTP del motor (Render, imagen api/Dockerfile con Python 3.11). Versiones FIJAS: cada build de
 # Render instala exactamente lo que se probó en CI; Dependabot propone las actualizaciones.
 # Resuelto con: pip install fastapi uvicorn[standard] pydantic  (Python 3.11, Linux) + pip freeze.
 annotated-doc==0.0.7

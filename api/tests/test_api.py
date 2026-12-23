@@ -1,6 +1,6 @@
-"""Contract tests for the demo API (api/main.py) — the backend the Vercel demo calls.
+"""Contract tests for the HTTP API (api/main.py).
 
-They pin what the browser demo relies on: every endpoint answers, the verdicts come
+They pin what a caller relies on: every endpoint answers, the verdicts come
 from the REAL PolicyEngine (same DENY:<rule> prefixes), the crash scenario trips the
 breaker, and the HMAC audit chain verifies. Run by the CI job «api»:
 

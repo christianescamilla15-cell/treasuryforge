@@ -9,7 +9,7 @@ updates:
       pip-menores:
         update-types: [minor, patch]
     open-pull-requests-limit: 5
-  # API de la demo (versiones exactas: lo que se despliega en Render)
+  # API HTTP del motor (versiones exactas: lo que se despliega en Render)
   - package-ecosystem: pip
     directory: /api
     schedule: { interval: weekly }

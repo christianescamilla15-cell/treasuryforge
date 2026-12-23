@@ -14,6 +14,7 @@ RUN pip install --upgrade pip && pip install -r requirements-dev.txt -r requirem
 COPY treasuryforge ./treasuryforge
 COPY tests ./tests
 COPY scripts ./scripts
+COPY demo ./demo
 RUN pip install -e .
 
 # No corre como root (Trivy DS-0002); la compuerta escribe coverage.xml y cachés en /app.

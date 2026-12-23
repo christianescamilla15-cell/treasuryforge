@@ -11,8 +11,10 @@ Wax simula una tesorería en criptomonedas para contestar una pregunta: ¿qué p
 nunca toca la cartera. Propone una orden, un motor aparte la aprueba o la niega con reglas fijas, y sólo se ejecuta lo aprobado.
 Hoy la estrategia es un algoritmo común; un LLM iría en el mismo lugar, con los mismos límites.
 
-**[Intenta alterar su bitácora](https://ch-demo-treasuryforge.vercel.app)**: cambia una cifra en cualquiera de los 12 registros
-y tu navegador encuentra dónde se rompe la cadena. La demo todavía abre con el nombre anterior, TreasuryForge.
+**[Quítale el freno](https://ch-demo-treasuryforge.vercel.app/?lang=es)**: el mercado se desploma, dos copias del programa compran
+en cada baja y su freno las detiene. Reinícialas y mira cuál vuelve a gastar.
+
+<a href="https://ch-demo-treasuryforge.vercel.app/?lang=es"><img src="docs/capturas/demo-es.png" alt="La demo tras cuatro reinicios. La copia que guarda su freno sólo en memoria pasó de $5,030 en efectivo a $977. Wax, que lo guarda en disco, sigue con $5,030."></a>
 
 ## Qué hace cuando algo sale mal
 
@@ -35,6 +37,7 @@ y tu navegador encuentra dónde se rompe la cadena. La demo todavía abre con el
 | Caídas de verdad | Se mata el proceso en cada escritura a disco. En un lote de tres órdenes, muere en 42 puntos distintos |
 | Historias al azar | 200 historias de hasta 40 pasos: nada de lo aprobado rompe un límite, el freno ni el saldo |
 | Las cuentas | Cada orden y cada corrida se vuelven a sumar en decimales. Si falta un centavo, la corrida lo dice |
+| La demo | Corre una copia del motor en JavaScript. En 100 historias de reinicios, los dos tienen que decidir lo mismo y terminar con los mismos centavos y el mismo sello |
 | Las propias pruebas | Tienen que descubrir al menos el 85 % de los defectos sembrados a propósito en cada componente |
 
 ```bash
@@ -80,6 +83,7 @@ Diagramas C4 en [`docs/arquitectura/`](docs/arquitectura/README.md) y decisiones
 | [`journal.py`](treasuryforge/journal.py) · [`audit.py`](treasuryforge/audit.py) | El registro previo con su punto de control, y la bitácora encadenada |
 | [`control_totals.py`](treasuryforge/control_totals.py) | Vuelve a sumar cada orden y cada corrida |
 | [`backtest/`](treasuryforge/backtest) | Los costos y la compuerta estadística que una estrategia tiene que pasar |
+| [`demo/`](demo) | La página para probarlo, con su copia del motor. Sin dependencias y sin paso de construcción |
 
 ## Correrlo
 
@@ -88,7 +92,7 @@ python run_demo.py --steps 120                   # mercado normal
 python run_demo.py --crash --ledger              # imprime cada decisión
 make ci                                          # estilo, tipos, seguridad y pruebas con cobertura
 bash scripts/mutation.sh policy orders           # siembra defectos en dos componentes (Linux)
-pip install -r api/requirements-dev.txt && python api/main.py   # API de la demo en http://127.0.0.1:8000/docs
+pip install -r api/requirements-dev.txt && python api/main.py   # el motor por HTTP, en http://127.0.0.1:8000/docs
 ```
 
 El despliegue, la reversa y la solución de problemas están en [`RUNBOOK.md`](RUNBOOK.md).
