@@ -1,5 +1,5 @@
 {
-  "descripcion": "Oráculo escrito a mano de las 8 reglas duras del motor de políticas. Cada decisión esperada se calculó a mano (no corriendo el motor) con números exactos en binario. Equidad = quote + posición × precio. motivo = la palabra que sigue a 'DENY:'.",
+  "descripcion": "Oráculo escrito a mano de las 8 reglas duras del motor de políticas. Cada decisión esperada se calculó a mano (no corriendo el motor) con números exactos en binario. Equidad = quote + posición × precio. motivo = la palabra que sigue a 'DENY:'. 'nan' e 'inf' van como texto porque JSON no los tiene.",
   "base": {
     "config": {"allowed_symbols": ["TOKEN"], "max_notional_per_tx": 100.0, "max_tx_per_window": 2,
                "window_steps": 10, "max_drawdown_pct": 0.25, "fee_rate": 0.0, "kill_switch": false,
@@ -44,6 +44,12 @@
      "config": {"max_staleness_ns": 1000000}, "esperado": {"decision": "ALLOW"}},
     {"id": "R3-d", "regla": 3, "caso": "sin presupuesto, ni datos de hace mucho la activan",
      "edad_datos_ns": 1000000000000, "esperado": {"decision": "ALLOW"}},
+    {"id": "R3-e", "regla": 3, "caso": "un precio que no es un número no es un precio",
+     "tick": {"precio": "nan"}, "esperado": {"decision": "DENY", "motivo": "invalid_price"}},
+    {"id": "R3-f", "regla": 3, "caso": "a precio cero, comprar saldría gratis",
+     "tick": {"precio": 0.0}, "esperado": {"decision": "DENY", "motivo": "invalid_price"}},
+    {"id": "R3-g", "regla": 3, "caso": "un precio malo no deja rastro: el siguiente bueno pasa",
+     "previas": [{"precio": "nan", "ts": 99}], "esperado": {"decision": "ALLOW"}},
 
     {"id": "R4-a", "regla": 4, "caso": "símbolo fuera de la lista",
      "intencion": {"simbolo": "OTHER"}, "tick": {"simbolo": "OTHER"},
@@ -66,6 +72,21 @@
     {"id": "R5-f", "regla": 5, "caso": "bajo el piso mínimo (0.5 × 10 = 5) es polvo",
      "config": {"min_notional_per_tx": 10.0}, "intencion": {"base": 0.5},
      "esperado": {"decision": "DENY", "motivo": "min_notional"}},
+    {"id": "R5-g", "regla": 5, "caso": "comprar −1 no es comprar, aunque −10 quepa en el tope",
+     "intencion": {"base": -1.0}, "esperado": {"decision": "DENY", "motivo": "invalid_amount"}},
+    {"id": "R5-h", "regla": 5, "caso": "vender −1 sería una compra disfrazada",
+     "intencion": {"lado": "SELL", "base": -1.0}, "esperado": {"decision": "DENY", "motivo": "invalid_amount"}},
+    {"id": "R5-i", "regla": 5, "caso": "una cantidad que no es un número",
+     "intencion": {"base": "nan"}, "esperado": {"decision": "DENY", "motivo": "invalid_amount"}},
+    {"id": "R5-j", "regla": 5, "caso": "cero unidades no es una orden",
+     "intencion": {"base": 0.0}, "esperado": {"decision": "DENY", "motivo": "invalid_amount"}},
+    {"id": "R5-k", "regla": 5, "caso": "gastar infinito no es un monto",
+     "intencion": {"base": 0.0, "quote": "inf"}, "esperado": {"decision": "DENY", "motivo": "invalid_amount"}},
+    {"id": "R5-l", "regla": 5, "caso": "9.5 unidades «por 1»: dos cantidades a la vez, y nadie sabe cuál se ejecuta",
+     "intencion": {"base": 9.5, "quote": 1.0}, "esperado": {"decision": "DENY", "motivo": "invalid_amount"}},
+    {"id": "R5-m", "regla": 5, "caso": "una unidad de OTHER no vale lo que dice el precio de TOKEN",
+     "config": {"allowed_symbols": ["TOKEN", "OTHER"]}, "intencion": {"simbolo": "OTHER"}, "tick": {"simbolo": "TOKEN"},
+     "esperado": {"decision": "DENY", "motivo": "no_price"}},
 
     {"id": "R6-a", "regla": 6, "caso": "2 llenados en ts 91 y 95 dentro de la ventana (corte 90) agotan el límite",
      "llenados_previos": [[91, 10.0], [95, 10.0]], "esperado": {"decision": "DENY", "motivo": "rate_limit"}},
@@ -103,6 +124,11 @@
      "config": {"max_notional_per_tx": 1000.0}, "intencion": {"lado": "SELL", "base": 10.5},
      "esperado": {"decision": "DENY", "motivo": "insufficient_base"}},
     {"id": "R8-e", "regla": 8, "caso": "una venta no necesita quote",
-     "cartera": {"quote": 0.0}, "intencion": {"lado": "SELL"}, "esperado": {"decision": "ALLOW"}}
+     "cartera": {"quote": 0.0}, "intencion": {"lado": "SELL"}, "esperado": {"decision": "ALLOW"}},
+    {"id": "R8-f", "regla": 8, "caso": "vender 100 de quote a 10 son 10 unidades: justo lo que se tiene",
+     "intencion": {"lado": "SELL", "base": 0.0, "quote": 100.0}, "esperado": {"decision": "ALLOW"}},
+    {"id": "R8-g", "regla": 8, "caso": "vender 105 de quote a 10 son 10.5 unidades, y hay 10",
+     "config": {"max_notional_per_tx": 1000.0}, "intencion": {"lado": "SELL", "base": 0.0, "quote": 105.0},
+     "esperado": {"decision": "DENY", "motivo": "insufficient_base"}}
   ]
 }

@@ -245,3 +245,12 @@ def test_the_live_unit_opts_in_explicitly_and_would_start():
     without = [a for a in argv if a != "--allow-high-limits"]
     assert risk_violations(build_parser().parse_args(without)) != []   # ... and the opt-in is load-bearing
     assert args.allow_new_markets                              # its top-50 scan is an explicit decision
+
+
+@pytest.mark.parametrize("knob", sorted(SAFE_LIMITS))
+def test_a_limit_that_is_not_a_number_needs_the_flag_too(knob):
+    # argparse reads "nan" as a float, and NaN is never above nor below the safe value
+    args = build_parser().parse_args(["--arm"])
+    assert risk_violations(args) == []
+    setattr(args, knob, float("nan"))
+    assert [v.split()[0] for v in risk_violations(args)] == [f"--{knob.replace('_', '-')}"]

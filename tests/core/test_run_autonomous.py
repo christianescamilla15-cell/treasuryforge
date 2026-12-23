@@ -246,7 +246,8 @@ def test_a_breaker_tripped_live_survives_a_restart_and_blocks_arming(tmp_path):
     # --- restart: a new process rebuilds the policy from disk ---
     info = MagicMock()
     info.available_collateral.return_value = 100.0           # collateral recovered meanwhile
-    args = MagicMock(max_notional_pct=0.5, max_tx=5, policy_window=3600, max_dd=0.10, max_spend_pct=1.0)
+    args = MagicMock(max_notional_pct=0.5, max_tx=5, policy_window=3600, max_dd=0.10, max_spend_pct=1.0,
+                     max_data_age=120)
     revived, _ = _build_policy(info, "0xm", ["BTC"], args, state_dir=str(tmp_path))
     assert revived.tripped
     assert policy_state.latest(Journal(str(tmp_path / policy_state.LIVE_DIR)))["starting_equity"] == 100.0

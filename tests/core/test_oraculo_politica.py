@@ -23,10 +23,10 @@ from treasuryforge.types import Intent, MarketTick, Side, Verdict
 GOLDEN = Path(__file__).resolve().parent.parent / "golden" / "politica_8_reglas.json"
 ORACLE = json.loads(GOLDEN.read_text(encoding="utf-8"))
 
-# the denial token each rule names (rule 5 has two: the cap and the exchange's minimum)
-RULE_OF_TOKEN = {"kill_switch": 1, "circuit_breaker": 2, "stale_data": 3, "symbol": 4,
-                 "notional": 5, "min_notional": 5, "rate_limit": 6, "spend_budget": 7,
-                 "insufficient_quote": 8, "insufficient_base": 8}
+# the denial token each rule names (rule 5 has four: no way to value the trade, the cap and the exchange's minimum)
+RULE_OF_TOKEN = {"kill_switch": 1, "circuit_breaker": 2, "invalid_price": 3, "stale_data": 3, "symbol": 4,
+                 "no_price": 5, "invalid_amount": 5, "notional": 5, "min_notional": 5, "rate_limit": 6,
+                 "spend_budget": 7, "insufficient_quote": 8, "insufficient_base": 8}
 
 
 def _merged(case: dict) -> dict:
@@ -50,13 +50,14 @@ def _evaluate(make_engine: Callable[[PolicyConfig], PolicyEngine], case: dict) -
     engine = make_engine(cfg)
     wallet = SimWallet(quote=c["cartera"]["quote"], positions=dict(c["cartera"]["posiciones"]))
     i = c["intencion"]
-    intent = Intent(i["simbolo"], Side(i["lado"]), i["base"], quote_amount=i["quote"])
+    intent = Intent(i["simbolo"], Side(i["lado"]), float(i["base"]),
+                    quote_amount=None if i["quote"] is None else float(i["quote"]))
     symbol = c["tick"].get("simbolo", i["simbolo"])
     for prior in c["previas"]:                            # earlier evaluations (anchor, a trip)
-        engine.evaluate(intent, MarketTick(symbol, prior["precio"], prior["ts"]), wallet)
+        engine.evaluate(intent, MarketTick(symbol, float(prior["precio"]), prior["ts"]), wallet)
     for ts, notional in c["llenados_previos"]:
         engine.register_fill(ts, notional)
-    tick = MarketTick(symbol, c["tick"]["precio"], c["tick"]["ts"])
+    tick = MarketTick(symbol, float(c["tick"]["precio"]), c["tick"]["ts"])
     return _decision(engine.evaluate(intent, tick, wallet, data_age_ns=c["edad_datos_ns"]))
 
 
@@ -88,7 +89,7 @@ def test_the_engine_matches_the_hand_written_oracle_rule_by_rule():
     table = _match_per_rule(PolicyEngine)
     assert {r: (ok, n) for r, (ok, n, _) in table.items()} == {r: (n, n) for r, (_, n, _) in table.items()}, \
         _render(table)
-    assert sum(n for _, n, _ in table.values()) == len(ORACLE["casos"]) == 33
+    assert sum(n for _, n, _ in table.values()) == len(ORACLE["casos"]) == 45
 
 
 class _WithoutRule(PolicyEngine):
