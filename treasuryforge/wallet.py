@@ -2,19 +2,29 @@
 
 It holds a quote balance (e.g. USDC) and base positions. The ONLY way to change
 balances is to apply a Fill. apply_fill is defensive: it refuses to ever go
-negative, even if some upstream check failed. In the real system this role is
-played by an MPC / smart-account wallet that enforces the same invariant on-chain.
+negative, or to book a fill that can't be one, even if some upstream check failed.
+In the real system this role is played by an MPC / smart-account wallet that
+enforces the same invariant on-chain.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
-from .types import Fill
+from .types import Fill, as_amount
 
 
-class InsufficientFunds(Exception):
+class FillRejected(Exception):
+    """The wallet did not take a fill. Nothing moved."""
+
+
+class InsufficientFunds(FillRejected):
     """Raised when a fill would drive a balance negative."""
+
+
+class ImpossibleFill(FillRejected):
+    """Raised when an amount, a price or a fee can't be one."""
 
 
 @dataclass
@@ -34,15 +44,17 @@ class SimWallet:
 
     def apply_fill(self, fill: Fill) -> None:
         """Mutate balances by a fill. Never creates value, never goes negative."""
+        if None in (as_amount(fill.base_amount), as_amount(fill.price)) or not 0 <= fill.fee < math.inf:
+            raise ImpossibleFill(f"base={fill.base_amount} price={fill.price} fee={fill.fee}")
         new_quote = self.quote + fill.quote_delta
         new_base = self.base_balance(fill.symbol) + fill.base_delta
 
         # Tiny negative epsilons from float math are clamped; real overdrafts raise.
-        if new_quote < -1e-9:
+        if not new_quote >= -1e-9:
             raise InsufficientFunds(
                 f"quote would go negative: {new_quote:.6f} (have {self.quote:.6f})"
             )
-        if new_base < -1e-9:
+        if not new_base >= -1e-9:
             raise InsufficientFunds(
                 f"{fill.symbol} would go negative: {new_base:.6f}"
             )
